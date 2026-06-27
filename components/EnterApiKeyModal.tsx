@@ -19,9 +19,15 @@ const EnterApiKeyModal: React.FC<EnterApiKeyModalProps> = ({ onSave }) => {
       <div className="bg-primary rounded-lg p-8 w-full max-w-md border border-border-color text-center shadow-2xl">
         <Key className="w-12 h-12 mx-auto text-accent-primary mb-4" />
         <h1 className="text-2xl font-bold text-text-primary">Enter Your API Key</h1>
-        <p className="text-text-secondary mt-2 mb-6">
+        <p className="text-text-secondary mt-2 mb-2">
           To use the AI features, please provide your Google AI API key. Your key will be saved securely in your browser's local storage.
         </p>
+        <div className="bg-background/50 rounded-lg p-3 mb-6 border border-white/5 flex flex-col items-center gap-2">
+          <span className="text-sm font-medium text-text-secondary">Demo API key (Copy this):</span>
+          <code className="text-accent-primary select-all font-mono text-sm break-all bg-black/20 px-2 py-1 rounded">
+            AIzaSyCmm3RGC37DJQyeWYBcUQ77_Wl3YqGf1nA
+          </code>
+        </div>
         <input
           type="password"
           value={apiKey}
