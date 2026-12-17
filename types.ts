@@ -1,14 +1,8 @@
-import React from 'react';
-
 export enum Realm {
+  Strength = "Strength",
+  Agility = "Agility",
+  Constitution = "Constitution",
   Mind = "Mind",
-  Body = "Body",
-  Creation = "Creation",
-  Spirit = "Spirit",
-  Creativity = "Creativity",
-  Finance = "Finance",
-  Social = "Social",
-  Meta = "Meta",
 }
 
 export enum Difficulty {
@@ -24,17 +18,88 @@ export enum QuestStatus {
 }
 
 export enum TopicDifficulty {
-    Easy = "Easy",
-    Medium = "Medium",
-    Hard = "Hard",
-    SuperHard = "SuperHard"
+  Easy = "Easy",
+  Medium = "Medium",
+  Hard = "Hard",
+  SuperHard = "SuperHard",
+}
+
+export type DayOfWeek = "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat" | "Sun";
+
+export type QuickLogChoice = "plus" | "minus" | null;
+
+export interface DailyQuickLog {
+  date: string; // YYYY-MM-DD
+  supplements: QuickLogChoice;
+  diet: QuickLogChoice;
+  sleep: QuickLogChoice;
+}
+
+export interface DailyBaseline {
+  pushups: number;       // Default 40-100 range, e.g. 60
+  squats: number;         // Default 40-100 range, e.g. 60
+  legLifts: number;       // Default 20-50 range, e.g. 30
+  stretchMinutes: number; // e.g. 15
+  runMiles: number;       // e.g. 2
+  bonusQuestCount: number;// 2-3 bonus longevity/discipline quests
+}
+
+export interface ModeFlags {
+  vacationPaused: boolean;
+  vacationUntil?: string | null; // ISO or YYYY-MM-DD
+  fatigueProtocol: boolean;
+  quietMode: boolean;
+  freeWeightsEnabled: boolean; // Strength can expand beyond calisthenics when gym access is active
+}
+
+export interface PenaltyQuestState {
+  active: boolean;
+  tier: number; // 1..MAX_PENALTY_TIER (capped)
+  title: string;
+  target: string;
+  stat: Realm;
+  assignedDate: string; // YYYY-MM-DD
+  missedCount: number;
+}
+
+export interface WorkoutExerciseItem {
+  id: string;
+  name: string;
+  prescription: string; // e.g., "6x190, 5x140" or "5, 3, 2" or "5 min"
+  completed: boolean;
+  stat: Realm.Strength | Realm.Agility;
+  xpReward: number;
+  creditReward: number;
+  xpPending?: boolean; // True if AI scaling failed; can retry later without losing item/check
+}
+
+export interface ScheduledWorkout {
+  id: string;
+  name: string; // e.g., "Pull"
+  days: DayOfWeek[];
+  exercises: WorkoutExerciseItem[];
+  lastAiSyncError?: boolean;
+}
+
+export interface BodyweightEntry {
+  id: string;
+  date: string; // YYYY-MM-DD or ISO
+  weightLbs: number;
+  note?: string;
+}
+
+export interface StreakTrack {
+  current: number;
+  best: number;
+  lastCompletedDate: string | null; // YYYY-MM-DD
+  history: { date: string; completed: boolean }[];
 }
 
 export interface KnowledgeTopic {
-    id: string;
-    name: string;
-    difficulty: TopicDifficulty;
-    skillId: string;
+  id: string;
+  name: string;
+  difficulty: TopicDifficulty;
+  skillId: string;
 }
 
 export interface Quest {
@@ -50,9 +115,10 @@ export interface Quest {
   status: QuestStatus;
   deadline?: string;
   penalty?: {
-      type: 'xp' | 'credits';
-      amount: number;
+    type: "xp" | "credits";
+    amount: number;
   };
+  isDailyBaseline?: boolean;
   isMystery?: boolean;
   chain?: {
     current: number;
@@ -60,11 +126,11 @@ export interface Quest {
   };
   isBossQuest?: boolean;
   isWeeklyBoss?: boolean;
-  source?: 'google_calendar' | 'github' | 'user' | 'ai_chatbot' | 'ai_system';
+  source?: "google_calendar" | "github" | "user" | "ai_chatbot" | "ai_system";
 }
 
 export interface Skill {
-  id:string;
+  id: string;
   name: string;
   level: number;
   xp: number;
@@ -76,47 +142,47 @@ export interface Skill {
 }
 
 export interface Arc {
-    id: string;
-    title: string;
-    description: string;
-    type: 'Exam' | 'Fitness' | 'Cyber Dungeon';
-    effects: string[];
-    isGenerated?: boolean;
+  id: string;
+  title: string;
+  description: string;
+  type: "Longevity" | "Fitness" | "Recovery" | "Custom";
+  effects: string[];
+  isGenerated?: boolean;
 }
 
 export interface StoreItem {
-    id:string;
-    name: string;
-    description: string;
-    cost: number;
-    category: 'Buff' | 'Utility' | 'Reward';
-    effect: {
-        type: 'XP_BOOST' | 'STREAK_SAVER' | 'QUEST_REROLL' | 'INSTANT_STREAK' | 'REAL_WORLD_REWARD';
-        value?: number; // e.g., 2 for 2x XP boost
-        duration?: number; // duration in hours
-        realms?: Realm[];
-    };
-    isGenerated?: boolean;
+  id: string;
+  name: string;
+  description: string;
+  cost: number;
+  category: "Buff" | "Utility" | "Reward";
+  effect: {
+    type: "XP_BOOST" | "STREAK_SAVER" | "QUEST_REROLL" | "INSTANT_STREAK" | "REAL_WORLD_REWARD";
+    value?: number;
+    duration?: number;
+    realms?: Realm[];
+  };
+  isGenerated?: boolean;
 }
 
 export interface ActiveBuff {
-    itemId: string;
-    itemName: string;
-    expiryTimestamp: number;
-    effect: StoreItem['effect'];
+  itemId: string;
+  itemName: string;
+  expiryTimestamp: number;
+  effect: StoreItem["effect"];
 }
 
 export interface InventoryItem {
-    itemId: string;
-    quantity: number;
+  itemId: string;
+  quantity: number;
 }
 
 export interface Badge {
-    id: string;
-    name: string;
-    description: string;
-    icon: string; // Icon name as a string
-    isGenerated?: boolean; // To distinguish system vs user-created badges
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  isGenerated?: boolean;
 }
 
 export interface UserState {
@@ -131,12 +197,12 @@ export interface ActiveTimedQuest {
   title: string;
   realm: Realm;
   estimatedMinutes: number;
-  startTime: string; // ISO string
+  startTime: string;
 }
 
 export interface User {
   name: string;
-  rank: string;
+  rank?: string; // Retained optionally for backward-compatible saves; UI uses level_overall
   level_overall: number;
   xp_total: number;
   xpToNextLevel: number;
@@ -152,7 +218,17 @@ export interface User {
   streaks: {
     daily_streak: number;
     lastQuestCompletionDate?: string | null;
+    dailies?: StreakTrack;
+    workouts?: StreakTrack;
+    system?: StreakTrack;
   };
+  dailyBaseline: DailyBaseline;
+  modes: ModeFlags;
+  quickLog: DailyQuickLog;
+  activePenalty: PenaltyQuestState | null;
+  scheduledWorkouts: ScheduledWorkout[];
+  completedWorkoutExerciseIdsByDate: { [date: string]: string[] };
+  bodyweightLog: BodyweightEntry[];
   activeArc: Arc | null;
   inventory: InventoryItem[];
   activeBuffs: ActiveBuff[];
@@ -175,10 +251,10 @@ export interface StoryLogEntry {
 }
 
 export interface SystemMessage {
-    id:string;
-    text: string;
-    timestamp: string;
-    type: 'info' | 'warning' | 'system' | 'reward';
+  id: string;
+  text: string;
+  timestamp: string;
+  type: "info" | "warning" | "system" | "reward";
 }
 
 export interface Integration {
@@ -189,71 +265,70 @@ export interface Integration {
 }
 
 export interface ChatMessage {
-    id: string;
-    text: string;
-    sender: 'user' | 'ai';
-    timestamp: string;
+  id: string;
+  text: string;
+  sender: "user" | "ai";
+  timestamp: string;
 }
 
 export interface WeeklyProgress {
-    day: string;
-    xp: number;
+  day: string;
+  xp: number;
 }
 
 export interface ActivityData {
-    date: string; // YYYY-MM-DD format
-    skillId: string;
-    xp: number;
+  date: string; // YYYY-MM-DD
+  skillId: string;
+  xp: number;
 }
 
-// FIX: Renamed BossChallenge to MajorGoal and battlePlan to syllabus for consistency.
 export interface MajorGoal {
   id: string;
   title: string;
   description: string;
-  type: 'Siege' | 'Forge' | 'Gauntlet'; // Exam, Project, Hackathon
-  deadline: string; // ISO String
+  type: "Siege" | "Forge" | "Gauntlet" | "Protocol";
+  deadline: string;
   xp_reward: number;
   credit_reward: number;
-  syllabus?: string; // Formerly battlePlan
+  syllabus?: string;
   skillId?: string;
   penalty?: {
-      type: 'xp' | 'credits';
-      amount: number;
+    type: "xp" | "credits";
+    amount: number;
   };
 }
 
 export interface JournalEntry {
-    id: string;
-    majorGoalId: string;
-    majorGoalTitle: string;
-    reflectionText: string;
-    generatedChecklistQuestIds: string[];
-    timestamp: string;
+  id: string;
+  majorGoalId: string;
+  majorGoalTitle: string;
+  reflectionText: string;
+  generatedChecklistQuestIds: string[];
+  timestamp: string;
 }
 
 export interface RewardNotification {
-    id: string;
-    type: 'xp' | 'credits';
-    originalAmount: number;
-    finalAmount: number;
+  id: string;
+  type: "xp" | "credits";
+  originalAmount: number;
+  finalAmount: number;
 }
 
 export interface AiSkillRecommendation {
-    name: string;
-    realm: Realm;
-    reason: string;
+  name: string;
+  realm: Realm;
+  reason: string;
 }
 
 export interface AiTopicRecommendation {
-    name: string;
-    skillId: string;
-    reason: string;
+  name: string;
+  skillId: string;
+  reason: string;
 }
 
 export interface AiRecommendations {
-    skills: AiSkillRecommendation[];
-    topics: AiTopicRecommendation[];
+  skills: AiSkillRecommendation[];
+  topics: AiTopicRecommendation[];
 }
 
-export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
+export type SyncStatus = "idle" | "syncing" | "synced" | "error";
