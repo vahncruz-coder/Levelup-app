@@ -2,116 +2,90 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='grad' x1='0%' y1='0%' x2='100%' y2='100%'><stop offset='0%' stop-color='%23A371F7' /><stop offset='100%' stop-color='%2358A6FF' /></linearGradient></defs><circle cx='16' cy='16' r='15' fill='url(%23grad)' /><path d='M 9 17 L 16 10 L 23 17 L 21 19 L 16 14 L 11 19 Z' fill='white' /><path d='M 9 23 L 16 16 L 23 23 L 21 25 L 16 20 L 11 25 Z' fill='white' /></svg>" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='grad' x1='0%' y1='0%' x2='100%' y2='100%'><stop offset='0%' stop-color='%2338BDF8' /><stop offset='100%' stop-color='%233B82F6' /></linearGradient></defs><circle cx='16' cy='16' r='15' fill='url(%23grad)' /><path d='M 9 17 L 16 10 L 23 17 L 21 19 L 16 14 L 11 19 Z' fill='white' /><path d='M 9 23 L 16 16 L 23 23 L 21 25 L 16 20 L 11 25 Z' fill='white' /></svg>"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>LevelUp: AI Awakening</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <title>System — Longevity & Performance</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
       tailwind.config = {
         theme: {
           extend: {
             fontFamily: {
-              sans: ['Outfit', 'sans-serif'],
+              display: ['Barlow Condensed', 'sans-serif'],
+              sans: ['Inter', 'sans-serif'],
+              mono: ['JetBrains Mono', 'monospace'],
             },
             colors: {
-              'background': '#020617', // slate-950 deep rich background
-              'primary': '#0f172a',    // slate-900 component background
-              'border-color': '#1e293b', // slate-800 soft borders
+              background: '#020617',
+              primary: '#0f172a',
+              'border-color': '#1e293b',
               'text-primary': '#f8fafc',
               'text-secondary': '#94a3b8',
               'text-muted': '#475569',
-              'accent-primary': '#3b82f6',    // Vibrant Blue
-              'accent-secondary': '#eab308',  // Vibrant Yellow/Gold
-              'accent-tertiary': '#a855f7',   // Vibrant Purple
+              'accent-primary': '#38bdf8',
+              'accent-secondary': '#eab308',
+              'accent-tertiary': '#3b82f6',
               'accent-red': '#ef4444',
               'accent-green': '#22c55e',
               'accent-green-hover': '#16a34a',
             },
             boxShadow: {
-              'none': 'none',
-              'glow-primary': '0 0 20px rgba(59, 130, 246, 0.6)',
-              'glow-secondary': '0 0 20px rgba(234, 179, 8, 0.6)',
-              'glow-tertiary': '0 0 20px rgba(168, 85, 247, 0.6)',
-              'glow-red': '0 0 20px rgba(239, 68, 68, 0.6)',
-              'glass': '0 8px 32px 0 rgba(0, 0, 0, 0.37)'
+              none: 'none',
+              'glow-primary': '0 0 18px rgba(56, 189, 248, 0.35)',
+              'glow-red': '0 0 18px rgba(239, 68, 68, 0.45)',
             },
-            animation: {
-              'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-              'float': 'float 6s ease-in-out infinite',
-            },
-            keyframes: {
-              float: {
-                '0%, 100%': { transform: 'translateY(0)' },
-                '50%': { transform: 'translateY(-10px)' },
-              }
-            }
           },
         },
-      }
+      };
     </script>
-  <script type="importmap">
-{
-  "imports": {
-    "react/": "https://aistudiocdn.com/react@^19.2.0/",
-    "react": "https://aistudiocdn.com/react@^19.2.0",
-    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.0/",
-    "@google/genai": "https://aistudiocdn.com/@google/genai@^1.29.0",
-    "lucide-react": "https://aistudiocdn.com/lucide-react@^0.553.0"
-  }
-}
-</script>
-<style>
-  html, body, #root {
-    height: 100%;
-    margin: 0;
-    overflow: hidden;
-  }
-  
-  @media (min-width: 1024px) {
-      body {
-          zoom: 0.8;
-      }
+    <style>
+      html,
+      body,
       #root {
-          height: 125vh;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
       }
-  }
 
-  /* Custom Scrollbar Styles */
-  .custom-scrollbar::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-  .custom-scrollbar::-webkit-scrollbar-track {
-    background: rgba(15, 23, 42, 0.5); 
-    border-radius: 4px;
-  }
-  .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: rgba(59, 130, 246, 0.5); 
-    border-radius: 4px;
-  }
-  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: rgba(59, 130, 246, 0.8); 
-  }
+      .tabular-nums {
+        font-variant-numeric: tabular-nums;
+      }
 
-  /* Hide scrollbar for clean UI where needed but allow scroll */
-  .hide-scrollbar::-webkit-scrollbar {
-    display: none;
-  }
-  .hide-scrollbar {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-  }
+      .custom-scrollbar::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      .custom-scrollbar::-webkit-scrollbar-track {
+        background: rgba(15, 23, 42, 0.5);
+      }
+      .custom-scrollbar::-webkit-scrollbar-thumb {
+        background: rgba(56, 189, 248, 0.35);
+        border-radius: 4px;
+      }
+      .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+        background: rgba(56, 189, 248, 0.6);
+      }
 
-  /* Utility for super glowing text */
-  .text-glow {
-    text-shadow: 0 0 10px currentColor, 0 0 20px currentColor;
-  }
-</style>
-</head>
-  <body class="bg-background text-text-primary">
+      .hide-scrollbar::-webkit-scrollbar {
+        display: none;
+      }
+      .hide-scrollbar {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+      }
+    </style>
+  </head>
+  <body class="bg-background text-text-primary antialiased">
     <div id="root"></div>
     <script type="module" src="/index.tsx"></script>
   </body>
