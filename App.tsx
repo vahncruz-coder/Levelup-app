@@ -1,9 +1,58 @@
-import React from 'react';
-import { useState, useCallback, useEffect, useRef } from 'react';
-// FIX: Imported MajorGoal type to resolve definition errors.
-import { User, Quest, StoryLogEntry, Integration, Realm, Arc, SystemMessage, TopicDifficulty, StoreItem, QuestStatus, Difficulty, ChatMessage, Badge, Skill, WeeklyProgress, KnowledgeTopic, ActivityData, MajorGoal, ActiveBuff, InventoryItem, RewardNotification, UserState, AiRecommendations, SyncStatus, JournalEntry, ActiveTimedQuest } from './types';
-// FIX: Imported INITIAL_MAJOR_GOALS constant to resolve definition errors.
-import { INITIAL_USER, INITIAL_QUESTS, INITIAL_STORY_LOG, INITIAL_INTEGRATIONS, RANKS, INITIAL_SYSTEM_MESSAGES, STORE_ITEMS, ALL_ARCS, BADGE_DEFINITIONS, INITIAL_WEEKLY_PROGRESS, INITIAL_ACTIVITY_DATA, INITIAL_MAJOR_GOALS, getXpThresholdForSkillLevel, TOPIC_XP_MAP, getTotalXpForSkill, INITIAL_JOURNAL_ENTRIES } from './constants';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
+import {
+  User,
+  Quest,
+  StoryLogEntry,
+  Integration,
+  Realm,
+  Arc,
+  SystemMessage,
+  TopicDifficulty,
+  StoreItem,
+  QuestStatus,
+  Difficulty,
+  ChatMessage,
+  Badge,
+  Skill,
+  WeeklyProgress,
+  KnowledgeTopic,
+  ActivityData,
+  MajorGoal,
+  ActiveBuff,
+  RewardNotification,
+  UserState,
+  AiRecommendations,
+  SyncStatus,
+  JournalEntry,
+  ActiveTimedQuest,
+  DailyQuickLog,
+  QuickLogChoice,
+  DayOfWeek,
+  ScheduledWorkout,
+  WorkoutExerciseItem,
+  BodyweightEntry,
+  StreakTrack,
+  PenaltyQuestState,
+  DailyBaseline,
+  ModeFlags,
+} from './types';
+import {
+  INITIAL_USER,
+  INITIAL_QUESTS,
+  INITIAL_STORY_LOG,
+  INITIAL_INTEGRATIONS,
+  INITIAL_SYSTEM_MESSAGES,
+  STORE_ITEMS,
+  ALL_ARCS,
+  BADGE_DEFINITIONS,
+  INITIAL_WEEKLY_PROGRESS,
+  INITIAL_ACTIVITY_DATA,
+  INITIAL_MAJOR_GOALS,
+  getXpThresholdForSkillLevel,
+  TOPIC_XP_MAP,
+  getTotalXpForSkill,
+  INITIAL_JOURNAL_ENTRIES,
+} from './constants';
 import Header from './components/Header';
 import Dashboard from './components/Dashboard';
 import SkillTree from './components/SkillTree';
@@ -13,8 +62,6 @@ import Store from './components/Store';
 import Staking from './components/Staking';
 import Inventory from './components/Inventory';
 import SettingsModal from './components/SettingsModal';
-import MyState from './components/MyState';
-
 import LevelUpAnimation from './components/LevelUpAnimation';
 import Chatbot from './components/Chatbot';
 import Badges from './components/Badges';
@@ -37,38 +84,155 @@ import AddStoreItemModal from './components/AddStoreItemModal';
 import RecommendationsModal from './components/RecommendationsModal';
 import EnterApiKeyModal from './components/EnterApiKeyModal';
 import NameEntryModal from './components/NameEntryModal';
-import { generateDailyQuests, getAiChatResponseAndActions, devGenerateText, generateKnowledgeTopics, generateTopicsFromSyllabus, generateMajorGoals, generateShortText, generateArc, generateBadge, generateStoreItem, generateRecommendations, generateJournalChecklist } from './services/geminiService';
+import {
+  generateDailyQuests,
+  getAiChatResponseAndActions,
+  generateKnowledgeTopics,
+  generateTopicsFromSyllabus,
+  generateBadge,
+  generateRecommendations,
+  generateJournalChecklist,
+  scaleScheduledWorkoutWithAi,
+} from './services/geminiService';
 import { getUpcomingEvents, formatEventsForPrompt } from './services/googleCalendarService';
 import { getRecentActivity, formatActivityForPrompt as formatGithubActivityForPrompt } from './services/githubService';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Dna, TreeDeciduous, Package, BotMessageSquare, Menu as MenuIcon, LayoutDashboard, MoreHorizontal } from 'lucide-react';
+import { Dna, Package, BotMessageSquare, LayoutDashboard, MoreHorizontal, BarChart3 } from 'lucide-react';
 
-type View = 'dashboard' | 'skill_tree' | 'chatbot' | 'inventory' | 'more' | 'store' | 'staking' | 'system_log' | 'analytics' | 'story_log' | 'badges' | 'journal' | 'timer' | 'system_mechanics';
+type View =
+  | 'dashboard'
+  | 'stats'
+  | 'skill_tree'
+  | 'chatbot'
+  | 'inventory'
+  | 'more'
+  | 'store'
+  | 'staking'
+  | 'system_log'
+  | 'analytics'
+  | 'story_log'
+  | 'badges'
+  | 'journal'
+  | 'timer'
+  | 'system_mechanics';
 
 const SAVE_DATA_PREFIX = 'levelUpAwakeningSaveData_';
 const PROFILE_PIC_PREFIX = 'levelUpAwakeningProfilePic_';
 const LOCAL_USER_ID = 'local_user';
+const MAX_PENALTY_TIER = 4;
 
+const createEmptyStreakTrack = (current = 0, lastCompletedDate: string | null = null): StreakTrack => ({
+  current,
+  best: current,
+  lastCompletedDate,
+  history: [],
+});
+
+const sanitizeRealm = (realm: any): Realm => {
+  if (realm === Realm.Strength || realm === 'Strength' || realm === 'Body') return Realm.Strength;
+  if (realm === Realm.Agility || realm === 'Agility' || realm === 'Creation') return Realm.Agility;
+  if (realm === Realm.Constitution || realm === 'Constitution' || realm === 'Spirit') return Realm.Constitution;
+  return Realm.Mind;
+};
+
+const getTodayKey = (date: Date): string => date.toISOString().split('T')[0];
+
+const getDayOfWeekKey = (date: Date): DayOfWeek => {
+  const days: DayOfWeek[] = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  return days[date.getDay()];
+};
+
+const buildPenaltyQuestForTier = (tier: number, assignedDate: string): PenaltyQuestState => {
+  const clampedTier = Math.max(1, Math.min(MAX_PENALTY_TIER, tier));
+  const penaltyOptions: Record<number, { title: string; target: string; stat: Realm }> = {
+    1: { title: 'PENALTY ZONE // TIER 1', target: '2-Min Cold Shower or 25 Burpees', stat: Realm.Mind },
+    2: { title: 'PENALTY ZONE // TIER 2', target: '3-Min Cold Shower + 40 Burpees', stat: Realm.Strength },
+    3: { title: 'PENALTY ZONE // TIER 3', target: '4-Min Cold Shower + No Screen Time After 8 PM', stat: Realm.Mind },
+    4: { title: 'PENALTY ZONE // TIER 4 (CAP)', target: '5-Min Cold Shower + 60 Burpees + Zero Late Screens', stat: Realm.Constitution },
+  };
+  const chosen = penaltyOptions[clampedTier] || penaltyOptions[1];
+  return {
+    active: true,
+    tier: clampedTier,
+    title: chosen.title,
+    target: chosen.target,
+    stat: chosen.stat,
+    assignedDate,
+    missedCount: clampedTier,
+  };
+};
 
 const migrateLoadedState = (loadedState: any): any => {
-    if (!loadedState) return undefined;
-    const user = loadedState.user || INITIAL_USER;
-    
-    // This function ensures that if we add new properties to the user object,
-    // old save files won't crash the app. It guarantees that properties
-    // expected to be arrays are, in fact, arrays.
-    const defaults: Partial<User> = {
-        completedMajorGoals: [],
-        activeBuffs: [],
-        unlockedBadges: [],
-        inventory: [],
-        stakedBuffs: {},
-        activeTimedQuest: null,
-    };
+  if (!loadedState) return undefined;
+  const rawUser = loadedState.user || INITIAL_USER;
+  const todayStr = new Date().toISOString().split('T')[0];
 
-    const migratedUser = { ...defaults, ...user };
-    
-    return { ...loadedState, user: migratedUser };
+  const migratedStats: { [key in Realm]: number } = {
+    [Realm.Strength]: rawUser.stats?.[Realm.Strength] ?? rawUser.stats?.Body ?? INITIAL_USER.stats[Realm.Strength],
+    [Realm.Agility]: rawUser.stats?.[Realm.Agility] ?? rawUser.stats?.Creation ?? INITIAL_USER.stats[Realm.Agility],
+    [Realm.Constitution]: rawUser.stats?.[Realm.Constitution] ?? rawUser.stats?.Spirit ?? INITIAL_USER.stats[Realm.Constitution],
+    [Realm.Mind]: rawUser.stats?.[Realm.Mind] ?? rawUser.stats?.Mind ?? INITIAL_USER.stats[Realm.Mind],
+  };
+
+  const migratedSkillTree: { [skill_id: string]: Skill } = {};
+  const sourceSkills = rawUser.skill_tree || INITIAL_USER.skill_tree;
+  for (const skillId in sourceSkills) {
+    const s = sourceSkills[skillId];
+    migratedSkillTree[skillId] = {
+      ...s,
+      realm: sanitizeRealm(s.realm),
+    };
+  }
+
+  const defaults: Partial<User> = {
+    completedMajorGoals: [],
+    activeBuffs: [],
+    unlockedBadges: [],
+    inventory: [],
+    stakedBuffs: {},
+    activeTimedQuest: null,
+    dailyBaseline: {
+      ...INITIAL_USER.dailyBaseline,
+      ...(rawUser.dailyBaseline || {}),
+    },
+    modes: {
+      ...INITIAL_USER.modes,
+      ...(rawUser.modes || {}),
+    },
+    quickLog: rawUser.quickLog?.date === todayStr
+      ? rawUser.quickLog
+      : { date: todayStr, supplements: null, diet: null, sleep: null },
+    activePenalty: rawUser.activePenalty || null,
+    scheduledWorkouts: Array.isArray(rawUser.scheduledWorkouts) ? rawUser.scheduledWorkouts : [],
+    completedWorkoutExerciseIdsByDate: rawUser.completedWorkoutExerciseIdsByDate || {},
+    bodyweightLog: Array.isArray(rawUser.bodyweightLog) ? rawUser.bodyweightLog : [],
+    streaks: {
+      daily_streak: rawUser.streaks?.daily_streak ?? 0,
+      lastQuestCompletionDate: rawUser.streaks?.lastQuestCompletionDate ?? null,
+      dailies: rawUser.streaks?.dailies || createEmptyStreakTrack(rawUser.streaks?.daily_streak ?? 0, rawUser.streaks?.lastQuestCompletionDate ?? null),
+      workouts: rawUser.streaks?.workouts || createEmptyStreakTrack(0, null),
+      system: rawUser.streaks?.system || createEmptyStreakTrack(0, null),
+    },
+  };
+
+  const migratedUser: User = {
+    ...INITIAL_USER,
+    ...rawUser,
+    ...defaults,
+    stats: migratedStats,
+    skill_tree: migratedSkillTree,
+    activeArc: rawUser.activeArc || INITIAL_USER.activeArc,
+  };
+
+  const migratedQuests: Quest[] = Array.isArray(loadedState.quests)
+    ? loadedState.quests.map((q: Quest) => ({ ...q, realm: sanitizeRealm(q.realm) }))
+    : INITIAL_QUESTS;
+
+  return {
+    ...loadedState,
+    user: migratedUser,
+    quests: migratedQuests,
+  };
 };
 
 const loadUser = (userId: string) => {
@@ -77,115 +241,81 @@ const loadUser = (userId: string) => {
     if (serializedState === null) return null;
     return migrateLoadedState(JSON.parse(serializedState));
   } catch (err) {
-    console.error("Could not load state from localStorage", err);
+    console.error('Could not load state from localStorage', err);
     return null;
   }
 };
 
-const getRankForLevel = (level: number): string => {
-  let currentRank = RANKS[0].title;
-  for (const rank of RANKS) {
-    if (level >= rank.level) {
-      currentRank = rank.title;
-    } else {
-      break;
-    }
-  }
-  return currentRank;
-};
-
 const xpThresholdCache = new Map<number, number>();
 const getXpThresholdForLevel = (level: number): number => {
-    if (xpThresholdCache.has(level)) {
-        return xpThresholdCache.get(level)!;
-    }
-    if (level < 1) return 130;
-    if (level === 1) return 130;
-    
-    const threshold = Math.floor(getXpThresholdForLevel(level - 1) * 1.5);
-    xpThresholdCache.set(level, threshold);
-    return threshold;
+  if (xpThresholdCache.has(level)) {
+    return xpThresholdCache.get(level)!;
+  }
+  if (level <= 1) return 130;
+  const threshold = Math.floor(getXpThresholdForLevel(level - 1) * 1.5);
+  xpThresholdCache.set(level, threshold);
+  return threshold;
 };
 
 const calculateXpForNextNLevels = (startLevel: number, n: number): number => {
-    let totalXp = 0;
-    for (let i = 0; i < n; i++) {
-        totalXp += getXpThresholdForLevel(startLevel + i);
-    }
-    return totalXp;
-};
-
-const formatMajorGoalsForPrompt = (goals: MajorGoal[], skills: { [id: string]: Skill }, now: Date): string => {
-    if (!goals || goals.length === 0) {
-        return "No active major goals.";
-    }
-
-    const formattedGoals = goals
-    .filter(goal => {
-        const deadlinePassed = new Date(goal.deadline) < now;
-        if (deadlinePassed) return false;
-
-        if (goal.skillId) {
-            const skill = skills[goal.skillId];
-            if (skill && !skill.isActive) {
-                return false;
-            }
-        }
-        return true;
-    })
-    .sort((a, b) => new Date(a.deadline).getTime() - new Date(b.deadline).getTime())
-    .map(goal => {
-        const startDate = new Date(goal.deadline);
-        const daysUntil = Math.ceil((startDate.getTime() - now.getTime()) / (1000 * 3600 * 24));
-        const eventDate = `${startDate.toLocaleDateString()}`;
-        return `- Title: "${goal.title}" (Type: ${goal.type})\n  Description: ${goal.description}\n  Rewards: ${goal.xp_reward} XP, ${goal.credit_reward} Credits`;
-    }).join('\n');
-    
-    if (!formattedGoals) {
-        return "No active major goals.";
-    }
-
-    return `MAJOR GOALS (User-defined, highest priority objectives):\n${formattedGoals}`;
+  let totalXp = 0;
+  for (let i = 0; i < n; i++) {
+    totalXp += getXpThresholdForLevel(startLevel + i);
+  }
+  return totalXp;
 };
 
 const recalculateSkillTree = (
-    currentSkillTree: { [id: string]: Skill }, 
-    currentKnowledgeBase: { [id: string]: KnowledgeTopic }
+  currentSkillTree: { [id: string]: Skill },
+  currentKnowledgeBase: { [id: string]: KnowledgeTopic }
 ): { [id: string]: Skill } => {
-    const newSkillTree = JSON.parse(JSON.stringify(currentSkillTree)); // Deep copy
-    // Fix: Cast Object.values to KnowledgeTopic[] to ensure correct type inference.
-    const topicsBySkill = (Object.values(currentKnowledgeBase) as KnowledgeTopic[]).reduce((acc, topic) => {
-        if (!acc[topic.skillId]) acc[topic.skillId] = [];
-        acc[topic.skillId].push(topic);
-        return acc;
-    }, {} as Record<string, KnowledgeTopic[]>);
+  const newSkillTree = JSON.parse(JSON.stringify(currentSkillTree));
+  const topicsBySkill = (Object.values(currentKnowledgeBase) as KnowledgeTopic[]).reduce((acc, topic) => {
+    if (!acc[topic.skillId]) acc[topic.skillId] = [];
+    acc[topic.skillId].push(topic);
+    return acc;
+  }, {} as Record<string, KnowledgeTopic[]>);
 
-    for (const skillId in newSkillTree) {
-        const skill = newSkillTree[skillId];
-        const skillTopics = topicsBySkill[skillId] || [];
-        
-        const totalXp = skillTopics.reduce((sum, topic) => sum + (TOPIC_XP_MAP[topic.difficulty] || 0), 0);
-        
-        let remainingXp = totalXp;
-        let newLevel = 1;
-        let xpForNextLevel = getXpThresholdForSkillLevel(1, skill.xpScale);
+  for (const skillId in newSkillTree) {
+    const skill = newSkillTree[skillId];
+    const skillTopics = topicsBySkill[skillId] || [];
+    const totalXp = skillTopics.reduce((sum, topic) => sum + (TOPIC_XP_MAP[topic.difficulty] || 0), 0);
 
-        while (remainingXp >= xpForNextLevel) {
-            remainingXp -= xpForNextLevel;
-            newLevel++;
-            xpForNextLevel = getXpThresholdForSkillLevel(newLevel, skill.xpScale);
-        }
+    let remainingXp = totalXp;
+    let newLevel = 1;
+    let xpForNextLevel = getXpThresholdForSkillLevel(1, skill.xpScale);
 
-        newSkillTree[skillId] = {
-            ...skill,
-            level: newLevel,
-            xp: Math.floor(remainingXp),
-            xpToNextLevel: xpForNextLevel,
-        };
+    while (remainingXp >= xpForNextLevel) {
+      remainingXp -= xpForNextLevel;
+      newLevel++;
+      xpForNextLevel = getXpThresholdForSkillLevel(newLevel, skill.xpScale);
     }
-    return newSkillTree;
+
+    newSkillTree[skillId] = {
+      ...skill,
+      level: newLevel,
+      xp: Math.floor(remainingXp),
+      xpToNextLevel: xpForNextLevel,
+    };
+  }
+  return newSkillTree;
 };
 
+const recordStreakCompletion = (track: StreakTrack | undefined, todayStr: string, paused: boolean): StreakTrack => {
+  const base = track || createEmptyStreakTrack(0, null);
+  if (paused) return base;
+  if (base.lastCompletedDate === todayStr) return base;
+
+  const nextCurrent = base.current + 1;
+  const nextBest = Math.max(base.best, nextCurrent);
+  const filteredHistory = base.history.filter(h => h.date !== todayStr);
+  return {
+    current: nextCurrent,
+    best: nextBest,
+    lastCompletedDate: todayStr,
+    history: [...filteredHistory.slice(-29), { date: todayStr, completed: true }],
+  };
+};
 
 const App: React.FC = () => {
   const [userPicture, setUserPicture] = useState<string | null>(() => localStorage.getItem(`${PROFILE_PIC_PREFIX}${LOCAL_USER_ID}`) || null);
@@ -253,16 +383,17 @@ const App: React.FC = () => {
   });
 
   useEffect(() => {
-    if (user.name === "Awakened") {
+    if (user.name === 'Awakened' || user.name === 'Player') {
       setIsNameEntryModalOpen(true);
     }
   }, [user.name]);
 
   const handleSaveName = (newName: string) => {
-    setUser(prev => ({ ...prev, name: newName }));
+    setUser(prev => ({ ...prev, name: newName.trim() || 'Shane' }));
     setIsNameEntryModalOpen(false);
   };
-  const [levelUpData, setLevelUpData] = useState<{ level: number, rank: string } | null>(null);
+
+  const [levelUpData, setLevelUpData] = useState<{ level: number; rank: string } | null>(null);
   const previousLevel = useRef<number>(user.level_overall);
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>(() => {
     const localData = loadUser(LOCAL_USER_ID);
@@ -293,6 +424,7 @@ const App: React.FC = () => {
   const [isGeneratingTopics, setIsGeneratingTopics] = useState(false);
 
   const [isArcModalOpen, setIsArcModalOpen] = useState(false);
+  const [editingArc, setEditingArc] = useState<Arc | null>(null);
   const [rewardNotifications, setRewardNotifications] = useState<RewardNotification[]>([]);
 
   const [isBadgeModalOpen, setIsBadgeModalOpen] = useState(false);
@@ -308,28 +440,29 @@ const App: React.FC = () => {
   const [timeOffsetInHours, setTimeOffsetInHours] = useState(0);
 
   const setStateFromData = useCallback((data: any) => {
-    _setUser(data.user || INITIAL_USER);
-    setQuests(data.quests || INITIAL_QUESTS);
-    setStoryLog(data.storyLog || INITIAL_STORY_LOG);
-    setJournalEntries(data.journalEntries || INITIAL_JOURNAL_ENTRIES);
-    setWeeklyProgress(data.weeklyProgress || INITIAL_WEEKLY_PROGRESS);
-    setActivityLog(data.activityLog || INITIAL_ACTIVITY_DATA);
-    setSystemMessages(data.systemMessages || INITIAL_SYSTEM_MESSAGES);
-    setIntegrations(data.integrations || INITIAL_INTEGRATIONS);
-    setStoreItems(data.storeItems || STORE_ITEMS);
-    setAllArcs(data.allArcs || ALL_ARCS);
-    setActiveArcId(data.activeArcId || INITIAL_USER.activeArc?.id || null);
-    setAllBadges(data.allBadges || BADGE_DEFINITIONS);
-    setMajorGoals(data.majorGoals || INITIAL_MAJOR_GOALS);
-    setLastLootboxClaim(data.lastLootboxClaim || null);
-    setChatHistory(data.chatHistory || []);
+    const migrated = migrateLoadedState(data);
+    _setUser(migrated.user || INITIAL_USER);
+    setQuests(migrated.quests || INITIAL_QUESTS);
+    setStoryLog(migrated.storyLog || INITIAL_STORY_LOG);
+    setJournalEntries(migrated.journalEntries || INITIAL_JOURNAL_ENTRIES);
+    setWeeklyProgress(migrated.weeklyProgress || INITIAL_WEEKLY_PROGRESS);
+    setActivityLog(migrated.activityLog || INITIAL_ACTIVITY_DATA);
+    setSystemMessages(migrated.systemMessages || INITIAL_SYSTEM_MESSAGES);
+    setIntegrations(migrated.integrations || INITIAL_INTEGRATIONS);
+    setStoreItems(migrated.storeItems || STORE_ITEMS);
+    setAllArcs(migrated.allArcs || ALL_ARCS);
+    setActiveArcId(migrated.activeArcId || INITIAL_USER.activeArc?.id || null);
+    setAllBadges(migrated.allBadges || BADGE_DEFINITIONS);
+    setMajorGoals(migrated.majorGoals || INITIAL_MAJOR_GOALS);
+    setLastLootboxClaim(migrated.lastLootboxClaim || null);
+    setChatHistory(migrated.chatHistory || []);
   }, []);
 
   const handleSaveApiKey = useCallback((newKey: string) => {
     localStorage.setItem('googleAiApiKey', newKey);
     setApiKey(newKey);
     setIsApiKeyModalOpen(false);
-    setSystemMessages(prev => [{ id: `apikey-saved-${Date.now()}`, text: 'API Key has been saved.', timestamp: 'Just now', type: 'system' }, ...prev]);
+    setSystemMessages(prev => [{ id: `apikey-saved-${Date.now()}`, text: 'System API key configured.', timestamp: 'Now', type: 'system' }, ...prev]);
   }, []);
 
   const handleProfilePictureChange = useCallback((dataUrl: string | null) => {
@@ -339,1133 +472,1226 @@ const App: React.FC = () => {
       localStorage.removeItem(`${PROFILE_PIC_PREFIX}${LOCAL_USER_ID}`);
     }
     setUserPicture(dataUrl);
-    setSystemMessages(prev => [{ id: `pfp-update-${Date.now()}`, text: `Profile picture ${dataUrl ? 'updated' : 'reset to default'}.`, timestamp: 'Just now', type: 'system' }, ...prev]);
-  }, [setSystemMessages]);
+  }, []);
 
   // Autosave to localStorage on state change
   useEffect(() => {
     const stateToSave = {
-        user, quests, storyLog, weeklyProgress, activityLog, systemMessages,
-        integrations, storeItems, allArcs, activeArcId, allBadges, majorGoals,
-        lastLootboxClaim, chatHistory, journalEntries,
+      user,
+      quests,
+      storyLog,
+      weeklyProgress,
+      activityLog,
+      systemMessages,
+      integrations,
+      storeItems,
+      allArcs,
+      activeArcId,
+      allBadges,
+      majorGoals,
+      lastLootboxClaim,
+      chatHistory,
+      journalEntries,
     };
 
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     saveTimeoutRef.current = window.setTimeout(() => {
-        setSyncStatus('syncing');
-        try {
-            const serializedState = JSON.stringify(stateToSave);
-            localStorage.setItem(`${SAVE_DATA_PREFIX}${LOCAL_USER_ID}`, serializedState);
-            setSyncStatus('synced');
-            setTimeout(() => setSyncStatus('idle'), 1500);
-        } catch (err) {
-            console.error("Could not save state to localStorage", err);
-            setSyncStatus('error');
-        }
-    }, 1000);
-
+      setSyncStatus('syncing');
+      try {
+        const serializedState = JSON.stringify(stateToSave);
+        localStorage.setItem(`${SAVE_DATA_PREFIX}${LOCAL_USER_ID}`, serializedState);
+        setSyncStatus('synced');
+        setTimeout(() => setSyncStatus('idle'), 1200);
+      } catch (err) {
+        console.error('Could not save state to localStorage', err);
+        setSyncStatus('error');
+      }
+    }, 600);
   }, [
-    user, quests, storyLog, weeklyProgress, activityLog, systemMessages,
-    integrations, storeItems, allArcs, activeArcId, allBadges, majorGoals,
-    lastLootboxClaim, chatHistory, journalEntries
+    user,
+    quests,
+    storyLog,
+    weeklyProgress,
+    activityLog,
+    systemMessages,
+    integrations,
+    storeItems,
+    allArcs,
+    activeArcId,
+    allBadges,
+    majorGoals,
+    lastLootboxClaim,
+    chatHistory,
+    journalEntries,
   ]);
 
-
-
   const setUser = useCallback((newUserOrFn: React.SetStateAction<User>) => {
-      _setUser(currentUser => {
-          const newUser = typeof newUserOrFn === 'function' ? newUserOrFn(currentUser) : newUserOrFn;
-          
-          const sanitizedUser = { ...newUser };
-          if (sanitizedUser.wallet.credits < 0) {
-              sanitizedUser.wallet = { ...sanitizedUser.wallet, credits: 0 };
-          }
-          
-          let skillsChanged = false;
-          const sanitizedSkillTree = { ...sanitizedUser.skill_tree };
-          for (const skillId in sanitizedSkillTree) {
-              if (sanitizedSkillTree[skillId].xp < 0) {
-                  sanitizedSkillTree[skillId] = { ...sanitizedSkillTree[skillId], xp: 0 };
-                  skillsChanged = true;
-              }
-          }
-          if (skillsChanged) {
-              sanitizedUser.skill_tree = sanitizedSkillTree;
-          }
+    _setUser(currentUser => {
+      const next = typeof newUserOrFn === 'function' ? newUserOrFn(currentUser) : newUserOrFn;
+      const sanitized: User = {
+        ...next,
+        wallet: {
+          ...next.wallet,
+          credits: Math.max(0, next.wallet.credits),
+          gems: Math.max(0, next.wallet.gems),
+        },
+      };
 
-          return sanitizedUser;
-      });
+      let skillsChanged = false;
+      const sanitizedSkillTree = { ...sanitized.skill_tree };
+      for (const skillId in sanitizedSkillTree) {
+        if (sanitizedSkillTree[skillId].xp < 0) {
+          sanitizedSkillTree[skillId] = { ...sanitizedSkillTree[skillId], xp: 0 };
+          skillsChanged = true;
+        }
+      }
+      if (skillsChanged) {
+        sanitized.skill_tree = sanitizedSkillTree;
+      }
+      return sanitized;
+    });
   }, []);
-  
+
   const handleResetData = useCallback(() => {
-    if (window.confirm("Are you sure you want to delete all your progress? This action cannot be undone.")) {
+    if (window.confirm('Reset all System data to defaults? This cannot be undone.')) {
       localStorage.removeItem(`${SAVE_DATA_PREFIX}${LOCAL_USER_ID}`);
       localStorage.removeItem(`${PROFILE_PIC_PREFIX}${LOCAL_USER_ID}`);
-      localStorage.removeItem('googleAiApiKey');
       window.location.reload();
     }
   }, []);
 
   const getCurrentDate = useCallback(() => {
     const date = new Date();
-    // Force IST (UTC+5:30) and add dev offset
     const timeOffsetMilliseconds = timeOffsetInHours * 60 * 60 * 1000;
-    const istOffset = (5.5 * 60 * 60 * 1000) + timeOffsetMilliseconds;
-    const utc = date.getTime() + (date.getTimezoneOffset() * 60000);
-    return new Date(utc + istOffset);
+    return new Date(date.getTime() + timeOffsetMilliseconds);
   }, [timeOffsetInHours]);
 
-  const getFutureDateWithOffset = (currentDate: Date, hours: number): Date => {
-      const newDate = new Date(currentDate);
-      newDate.setHours(newDate.getHours() + hours);
-      return newDate;
-  };
+  const getFutureDateWithOffset = useCallback((currentDate: Date, hours: number): Date => {
+    const newDate = new Date(currentDate);
+    newDate.setHours(newDate.getHours() + hours);
+    return newDate;
+  }, []);
 
+  // Reset Quick-Log if calendar day rolls over
+  useEffect(() => {
+    const todayStr = getTodayKey(getCurrentDate());
+    if (user.quickLog?.date !== todayStr) {
+      setUser(prev => ({
+        ...prev,
+        quickLog: { date: todayStr, supplements: null, diet: null, sleep: null },
+      }));
+    }
+  }, [getCurrentDate, user.quickLog?.date, setUser]);
 
+  // Badge checks for 4-stat longevity system
   const handleCheckForNewBadges = useCallback(() => {
     const newlyUnlocked: Badge[] = [];
     allBadges.forEach(badge => {
-        if (user.unlockedBadges.includes(badge.id)) return;
-
-        let unlocked = false;
-        switch (badge.id) {
-            case 'level_10': unlocked = user.level_overall >= 10; break;
-            case 'level_25': unlocked = user.level_overall >= 25; break;
-            case 'first_quest': unlocked = user.questsCompleted >= 1; break;
-            case 'ten_quests': unlocked = user.questsCompleted >= 10; break;
-            case 'fifty_quests': unlocked = user.questsCompleted >= 50; break;
-            case 'first_boss': unlocked = user.bossQuestsCompleted >= 1; break;
-            case 'mind_adept': unlocked = Object.values(user.skill_tree).some((s: Skill) => s.realm === Realm.Mind && s.level >= 5); break;
-            case 'body_adept': unlocked = Object.values(user.skill_tree).some((s: Skill) => s.realm === Realm.Body && s.level >= 5); break;
-            case 'creation_adept': unlocked = Object.values(user.skill_tree).some((s: Skill) => s.realm === Realm.Creation && s.level >= 5); break;
-            case 'spirit_adept': unlocked = Object.values(user.skill_tree).some((s: Skill) => s.realm === Realm.Spirit && s.level >= 5); break;
-        }
-
-        if (unlocked) newlyUnlocked.push(badge);
+      if (user.unlockedBadges.includes(badge.id)) return;
+      let unlocked = false;
+      switch (badge.id) {
+        case 'level_10':
+          unlocked = user.level_overall >= 10;
+          break;
+        case 'level_25':
+          unlocked = user.level_overall >= 25;
+          break;
+        case 'first_quest':
+          unlocked = user.questsCompleted >= 1;
+          break;
+        case 'ten_quests':
+          unlocked = user.questsCompleted >= 10;
+          break;
+        case 'fifty_quests':
+          unlocked = user.questsCompleted >= 50;
+          break;
+        case 'first_boss':
+          unlocked = user.bossQuestsCompleted >= 1;
+          break;
+        case 'mind_adept':
+          unlocked = Object.values(user.skill_tree).some(s => s.realm === Realm.Mind && s.level >= 5);
+          break;
+        case 'body_adept':
+          unlocked = Object.values(user.skill_tree).some(s => s.realm === Realm.Strength && s.level >= 5);
+          break;
+        case 'spirit_adept':
+          unlocked = Object.values(user.skill_tree).some(s => s.realm === Realm.Constitution && s.level >= 5);
+          break;
+      }
+      if (unlocked) newlyUnlocked.push(badge);
     });
 
     if (newlyUnlocked.length > 0) {
-        setUser(prev => ({
-            ...prev,
-            unlockedBadges: [...prev.unlockedBadges, ...newlyUnlocked.map(b => b.id)]
-        }));
-        newlyUnlocked.forEach(badge => {
-            setSystemMessages(prev => [{
-                id: `badge-${badge.id}-${Date.now()}`,
-                text: `Achievement Unlocked: ${badge.name}!`,
-                timestamp: 'Just now',
-                type: 'reward'
-            }, ...prev]);
-        });
+      setUser(prev => ({
+        ...prev,
+        unlockedBadges: [...prev.unlockedBadges, ...newlyUnlocked.map(b => b.id)],
+      }));
+      newlyUnlocked.forEach(badge => {
+        setSystemMessages(prev => [
+          { id: `badge-${badge.id}-${Date.now()}`, text: `Badge unlocked: ${badge.name}`, timestamp: 'Now', type: 'reward' },
+          ...prev,
+        ]);
+      });
     }
   }, [user.unlockedBadges, user.level_overall, user.questsCompleted, user.bossQuestsCompleted, user.skill_tree, allBadges, setUser]);
 
-
   useEffect(() => {
-      handleCheckForNewBadges();
+    handleCheckForNewBadges();
   }, [user.questsCompleted, user.bossQuestsCompleted, user.level_overall, user.skill_tree, handleCheckForNewBadges]);
-
 
   useEffect(() => {
     if (user.level_overall > previousLevel.current) {
-        setLevelUpData({ level: user.level_overall, rank: user.rank });
-        let sound = new Audio('/src/assets/audio/level_up.mp3');
-        if (sound) {
-            sound.volume = 0.5;
-            sound.play().catch(e => console.log("Audio play blocked by browser:", e));
-        }
+      setLevelUpData({ level: user.level_overall, rank: `Lv. ${user.level_overall}` });
     }
     previousLevel.current = user.level_overall;
-  }, [user.level_overall, user.rank]);
+  }, [user.level_overall]);
 
   useEffect(() => {
     if (levelUpData) {
-      const timer = setTimeout(() => {
-        setLevelUpData(null);
-      }, 4000);
+      const timer = setTimeout(() => setLevelUpData(null), 3500);
       return () => clearTimeout(timer);
     }
   }, [levelUpData]);
 
-
+  // Buff expiration
   useEffect(() => {
     const interval = setInterval(() => {
-        const now = Date.now();
-        const activeBuffs = user.activeBuffs;
-        const expiredBuffs = activeBuffs.filter(buff => buff.expiryTimestamp < now);
-
-        if (expiredBuffs.length > 0) {
-            setUser(prev => ({
-                ...prev,
-                activeBuffs: prev.activeBuffs.filter(buff => buff.expiryTimestamp >= now),
-            }));
-            expiredBuffs.forEach(buff => {
-                setSystemMessages(prevMessages => [{
-                    id: `buff-expire-${buff.itemId}-${now}`,
-                    text: `Buff expired: ${buff.itemName}.`,
-                    timestamp: 'Just now',
-                    type: 'info'
-                }, ...prevMessages]);
-            });
-        }
+      const now = Date.now();
+      const expiredBuffs = user.activeBuffs.filter(buff => buff.expiryTimestamp < now);
+      if (expiredBuffs.length > 0) {
+        setUser(prev => ({
+          ...prev,
+          activeBuffs: prev.activeBuffs.filter(buff => buff.expiryTimestamp >= now),
+        }));
+      }
     }, 1000);
-
     return () => clearInterval(interval);
   }, [user.activeBuffs, setUser]);
 
-
+  // Expired quests -> spawn/escalate Penalty Quest (0 XP, 0 CR) unless Vacation/Stasis mode is active
   useEffect(() => {
     const interval = setInterval(() => {
+      if (user.modes?.vacationPaused) return;
       const now = getCurrentDate();
-      const pendingQuests = quests.filter(q => q.status === QuestStatus.Pending);
-      const failedQuests = pendingQuests.filter(q => q.deadline && new Date(q.deadline) < now);
-      const failedMajorGoals = majorGoals.filter(g => g.deadline && new Date(g.deadline) < now);
+      const todayStr = getTodayKey(now);
+      const expiredQuests = quests.filter(q => q.status === QuestStatus.Pending && q.deadline && new Date(q.deadline) < now);
 
-      if (failedQuests.length > 0 || failedMajorGoals.length > 0) {
-        let totalUserXpPenalty = 0;
-        let totalCreditPenalty = 0;
-        
-        failedQuests.forEach(q => {
-            if (q.penalty) {
-                if (q.penalty.type === 'credits') {
-                    totalCreditPenalty += q.penalty.amount;
-                }
-                if (q.penalty.type === 'xp') {
-                    totalUserXpPenalty += q.penalty.amount;
-                }
-                setSystemMessages(prev => [{id: `fail-${q.id}`, text: `Time-driven quest "${q.title}" failed. Penalty applied.`, timestamp: 'Just now', type: 'warning'}, ...prev]);
-            }
+      if (expiredQuests.length > 0) {
+        setUser(prev => {
+          const currentTier = prev.activePenalty?.active ? prev.activePenalty.tier + 1 : 1;
+          return {
+            ...prev,
+            activePenalty: buildPenaltyQuestForTier(currentTier, todayStr),
+          };
         });
-
-        failedMajorGoals.forEach(g => {
-            if (g.penalty) {
-                if (g.penalty.type === 'credits') {
-                    totalCreditPenalty += g.penalty.amount;
-                }
-                if (g.penalty.type === 'xp') {
-                    totalUserXpPenalty += g.penalty.amount;
-                }
-                setSystemMessages(prev => [{id: `fail-goal-${g.id}`, text: `Major Goal "${g.title}" deadline missed. Penalty applied.`, timestamp: 'Just now', type: 'warning'}, ...prev]);
-            }
-        });
-        
-        if (totalUserXpPenalty > 0 || totalCreditPenalty > 0) {
-            setUser(prev => {
-                let totalXpOwned = 0;
-                for (let i = 1; i < prev.level_overall; i++) {
-                    totalXpOwned += getXpThresholdForLevel(i);
-                }
-                totalXpOwned += prev.xp_total;
-
-                let newTotalXpOwned = Math.max(0, totalXpOwned - totalUserXpPenalty);
-                
-                let newLevel = 1;
-                let xpForNext = getXpThresholdForLevel(1);
-                while (newTotalXpOwned >= xpForNext) {
-                    newTotalXpOwned -= xpForNext;
-                    newLevel++;
-                    xpForNext = getXpThresholdForLevel(newLevel);
-                }
-                const newRank = getRankForLevel(newLevel);
-
-                return {
-                    ...prev,
-                    level_overall: newLevel,
-                    rank: newRank,
-                    xp_total: Math.floor(newTotalXpOwned),
-                    xpToNextLevel: xpForNext,
-                    wallet: { ...prev.wallet, credits: Math.max(0, prev.wallet.credits - totalCreditPenalty) },
-                };
-            });
-        }
-        
-        if (failedQuests.length > 0) {
-            setQuests(currentQuests => currentQuests.filter(q => !failedQuests.some(fq => fq.id === q.id)));
-        }
-        if (failedMajorGoals.length > 0) {
-            setMajorGoals(currentGoals => currentGoals.filter(g => !failedMajorGoals.some(fg => fg.id === g.id)));
-        }
+        setQuests(currentQuests => currentQuests.filter(q => !expiredQuests.some(eq => eq.id === q.id)));
+        setSystemMessages(prev => [
+          { id: `penalty-${Date.now()}`, text: `Penalty triggered: ${expiredQuests.length} quest(s) missed.`, timestamp: 'Now', type: 'warning' },
+          ...prev,
+        ]);
       }
     }, 5000);
-
     return () => clearInterval(interval);
-  }, [quests, majorGoals, getCurrentDate, setUser]);
+  }, [quests, getCurrentDate, setUser, user.modes?.vacationPaused]);
 
+  const handleGrantReward = useCallback(
+    (
+      baseXp: number,
+      baseCredits: number,
+      rawRealm: Realm,
+      activitySource: string,
+      userUpdateFn?: (u: User) => Partial<User>
+    ) => {
+      const realm = sanitizeRealm(rawRealm);
+      setUser(prevUser => {
+        let finalXp = baseXp;
+        let finalCredits = baseCredits;
+
+        prevUser.activeBuffs.forEach(buff => {
+          if (
+            buff.effect.type === 'XP_BOOST' &&
+            (!buff.effect.realms || buff.effect.realms.length === 0 || buff.effect.realms.includes(realm))
+          ) {
+            finalXp = Math.floor(finalXp * (buff.effect.value || 1));
+          }
+        });
+
+        const streakCount = prevUser.streaks?.dailies?.current ?? prevUser.streaks.daily_streak ?? 0;
+        const streakBonus = prevUser.modes?.vacationPaused ? 0 : Math.min(streakCount, 50) * 1;
+        finalXp = Math.floor(finalXp * (1 + streakBonus / 100));
+
+        if (finalXp !== baseXp && baseXp > 0) {
+          setRewardNotifications(prev => [
+            ...prev,
+            { id: `reward-xp-${Date.now()}-${Math.random()}`, type: 'xp', originalAmount: baseXp, finalAmount: finalXp },
+          ]);
+        }
+        if (finalCredits !== baseCredits && baseCredits > 0) {
+          setRewardNotifications(prev => [
+            ...prev,
+            { id: `reward-cr-${Date.now()}-${Math.random()}`, type: 'credits', originalAmount: baseCredits, finalAmount: finalCredits },
+          ]);
+        }
+
+        let newXpTotal = prevUser.xp_total + finalXp;
+        let newLevel = prevUser.level_overall;
+        let xpForNext = prevUser.xpToNextLevel;
+
+        while (newXpTotal >= xpForNext) {
+          newXpTotal -= xpForNext;
+          newLevel++;
+          xpForNext = getXpThresholdForLevel(newLevel);
+        }
+
+        const todayStr = getTodayKey(getCurrentDate());
+        if (finalXp > 0) {
+          setActivityLog(prev => [...prev, { date: todayStr, skillId: activitySource, xp: finalXp }]);
+        }
+
+        // Passive Constitution spillover when Strength or Agility gains points
+        const statIncrement = finalXp > 0 ? 1 : 0;
+        const constitutionSpillover =
+          (realm === Realm.Strength || realm === Realm.Agility) && statIncrement > 0 ? 1 : 0;
+
+        let updatedUser: User = {
+          ...prevUser,
+          level_overall: newLevel,
+          rank: `Lv. ${newLevel}`,
+          xp_total: newXpTotal,
+          xpToNextLevel: xpForNext,
+          stats: {
+            ...prevUser.stats,
+            [realm]: (prevUser.stats[realm] || 0) + statIncrement,
+            [Realm.Constitution]:
+              realm === Realm.Constitution
+                ? (prevUser.stats[Realm.Constitution] || 0) + statIncrement
+                : (prevUser.stats[Realm.Constitution] || 0) + constitutionSpillover,
+          },
+          wallet: {
+            ...prevUser.wallet,
+            credits: prevUser.wallet.credits + finalCredits,
+          },
+        };
+
+        if (userUpdateFn) {
+          const additionalUpdates = userUpdateFn(updatedUser);
+          updatedUser = { ...updatedUser, ...additionalUpdates };
+        }
+
+        return updatedUser;
+      });
+    },
+    [getCurrentDate, setUser]
+  );
+
+  const handleCompleteQuest = useCallback(
+    (questId: string) => {
+      const quest = quests.find(q => q.id === questId);
+      if (!quest) return;
+
+      const today = getTodayKey(getCurrentDate());
+      const isPaused = Boolean(user.modes?.vacationPaused);
+
+      const questCompleter = (u: User): Partial<User> => {
+        const nextDailies = quest.isDailyBaseline
+          ? recordStreakCompletion(u.streaks.dailies, today, isPaused)
+          : u.streaks.dailies || createEmptyStreakTrack(0, null);
+
+        const nextSystem = !quest.isDailyBaseline
+          ? recordStreakCompletion(u.streaks.system, today, isPaused)
+          : u.streaks.system || createEmptyStreakTrack(0, null);
+
+        const nextDailyStreak = nextDailies.current;
+
+        return {
+          streaks: {
+            ...u.streaks,
+            daily_streak: nextDailyStreak,
+            lastQuestCompletionDate: isPaused ? u.streaks.lastQuestCompletionDate : today,
+            dailies: nextDailies,
+            system: nextSystem,
+          },
+          questsCompleted: u.questsCompleted + 1,
+          bossQuestsCompleted: u.bossQuestsCompleted + (quest.isBossQuest || quest.isWeeklyBoss ? 1 : 0),
+        };
+      };
+
+      handleGrantReward(quest.xp_reward, quest.credit_reward, quest.realm, questId, questCompleter);
+      setQuests(prev => prev.filter(q => q.id !== questId));
+    },
+    [quests, getCurrentDate, user.modes?.vacationPaused, handleGrantReward]
+  );
+
+  // Quick-log (+ / -) for Supplements, Diet, Sleep
+  const handleQuickLog = useCallback(
+    (field: 'supplements' | 'diet' | 'sleep', choice: QuickLogChoice) => {
+      const todayStr = getTodayKey(getCurrentDate());
+      const nextChoice: QuickLogChoice = user.quickLog?.[field] === choice ? null : choice;
+
+      setUser(prev => {
+        const updatedQuickLog: DailyQuickLog = {
+          date: todayStr,
+          supplements: prev.quickLog?.date === todayStr ? prev.quickLog.supplements : null,
+          diet: prev.quickLog?.date === todayStr ? prev.quickLog.diet : null,
+          sleep: prev.quickLog?.date === todayStr ? prev.quickLog.sleep : null,
+          [field]: nextChoice,
+        };
+
+        let nextStats = { ...prev.stats };
+        let nextPenalty = prev.activePenalty;
+
+        if (field === 'sleep' && nextChoice === 'minus') {
+          nextStats[Realm.Constitution] = Math.max(1, (nextStats[Realm.Constitution] || 1) - 1);
+        } else if (field === 'sleep' && nextChoice === 'plus') {
+          nextStats[Realm.Constitution] = (nextStats[Realm.Constitution] || 0) + 1;
+        } else if ((field === 'diet' || field === 'supplements') && nextChoice === 'minus' && !prev.modes?.vacationPaused) {
+          const nextTier = prev.activePenalty?.active ? prev.activePenalty.tier + 1 : 1;
+          nextPenalty = buildPenaltyQuestForTier(nextTier, todayStr);
+        } else if ((field === 'diet' || field === 'supplements') && nextChoice === 'plus') {
+          nextStats[Realm.Constitution] = (nextStats[Realm.Constitution] || 0) + 1;
+        }
+
+        return {
+          ...prev,
+          stats: nextStats,
+          quickLog: updatedQuickLog,
+          activePenalty: nextPenalty,
+        };
+      });
+    },
+    [getCurrentDate, setUser, user.quickLog]
+  );
+
+  // Complete active 0-XP / 0-CR Penalty Quest to clear infraction
+  const handleCompletePenaltyQuest = useCallback(() => {
+    setUser(prev => ({
+      ...prev,
+      activePenalty: null,
+      stats: {
+        ...prev.stats,
+        [Realm.Mind]: (prev.stats[Realm.Mind] || 0) + 1,
+      },
+    }));
+    setSystemMessages(prev => [
+      { id: `penalty-cleared-${Date.now()}`, text: 'Penalty cleared. System standing restored.', timestamp: 'Now', type: 'system' },
+      ...prev,
+    ]);
+  }, [setUser]);
+
+  // Vacation / Stasis & Mode Toggles
+  const handleToggleMode = useCallback(
+    (modeKey: keyof ModeFlags, value?: boolean) => {
+      setUser(prev => {
+        const nextVal = typeof value === 'boolean' ? value : !prev.modes[modeKey];
+        return {
+          ...prev,
+          modes: {
+            ...prev.modes,
+            [modeKey]: nextVal,
+          },
+        };
+      });
+    },
+    [setUser]
+  );
+
+  const handleUpdateDailyBaseline = useCallback(
+    (patch: Partial<DailyBaseline>) => {
+      setUser(prev => ({
+        ...prev,
+        dailyBaseline: {
+          ...prev.dailyBaseline,
+          ...patch,
+        },
+      }));
+    },
+    [setUser]
+  );
+
+  // Bodyweight log
+  const handleAddBodyweightEntry = useCallback(
+    (weightLbs: number, note?: string) => {
+      if (!Number.isFinite(weightLbs) || weightLbs <= 0) return;
+      const entry: BodyweightEntry = {
+        id: `bw-${Date.now()}`,
+        date: getTodayKey(getCurrentDate()),
+        weightLbs,
+        note: note?.trim() || undefined,
+      };
+      setUser(prev => ({
+        ...prev,
+        bodyweightLog: [...(prev.bodyweightLog || []), entry],
+      }));
+    },
+    [getCurrentDate, setUser]
+  );
+
+  // Scheduled Workouts: save with AI scaling, preserving local items & checkmarks on AI failure
+  const handleSaveScheduledWorkout = useCallback(
+    async (workoutInput: {
+      id?: string;
+      name: string;
+      days: DayOfWeek[];
+      exercises: { id?: string; name: string; prescription: string; completed?: boolean; stat?: Realm.Strength | Realm.Agility; xpReward?: number; creditReward?: number; xpPending?: boolean }[];
+    }) => {
+      const cleanedExercises: WorkoutExerciseItem[] = workoutInput.exercises
+        .filter(ex => ex.name.trim().length > 0)
+        .map((ex, idx) => ({
+          id: ex.id || `ex-${Date.now()}-${idx}`,
+          name: ex.name.trim(),
+          prescription: ex.prescription.trim(),
+          completed: Boolean(ex.completed),
+          stat: ex.stat === Realm.Agility ? Realm.Agility : Realm.Strength,
+          xpReward: typeof ex.xpReward === 'number' ? ex.xpReward : 15,
+          creditReward: typeof ex.creditReward === 'number' ? ex.creditReward : 5,
+          xpPending: ex.xpPending ?? false,
+        }));
+
+      const workoutId = workoutInput.id || `wk-${Date.now()}`;
+      const latestWeight =
+        user.bodyweightLog && user.bodyweightLog.length > 0
+          ? user.bodyweightLog[user.bodyweightLog.length - 1].weightLbs
+          : 200;
+
+      const draftWorkout: ScheduledWorkout = {
+        id: workoutId,
+        name: workoutInput.name.trim() || 'Workout',
+        days: workoutInput.days,
+        exercises: cleanedExercises,
+        lastAiSyncError: false,
+      };
+
+      // Save locally first so nothing is lost if AI fails
+      setUser(prev => {
+        const existing = prev.scheduledWorkouts || [];
+        const exists = existing.some(w => w.id === workoutId);
+        return {
+          ...prev,
+          scheduledWorkouts: exists
+            ? existing.map(w => (w.id === workoutId ? draftWorkout : w))
+            : [...existing, draftWorkout],
+        };
+      });
+
+      if (!apiKey || cleanedExercises.length === 0) return;
+
+      try {
+        const scaled = await scaleScheduledWorkoutWithAi(
+          apiKey,
+          draftWorkout.name,
+          cleanedExercises.map(e => ({ id: e.id, name: e.name, prescription: e.prescription })),
+          latestWeight,
+          Boolean(user.modes?.freeWeightsEnabled)
+        );
+
+        setUser(prev => ({
+          ...prev,
+          scheduledWorkouts: (prev.scheduledWorkouts || []).map(w => {
+            if (w.id !== workoutId) return w;
+            return {
+              ...w,
+              lastAiSyncError: false,
+              exercises: w.exercises.map(ex => {
+                const match = scaled.find(s => s.id === ex.id);
+                if (!match) return ex;
+                return {
+                  ...ex,
+                  stat: match.stat,
+                  xpReward: match.xpReward,
+                  creditReward: match.creditReward,
+                  xpPending: false,
+                };
+              }),
+            };
+          }),
+        }));
+      } catch {
+        // Keep workout & checkmarks intact; mark pending so user can retry later
+        setUser(prev => ({
+          ...prev,
+          scheduledWorkouts: (prev.scheduledWorkouts || []).map(w =>
+            w.id === workoutId
+              ? {
+                  ...w,
+                  lastAiSyncError: true,
+                  exercises: w.exercises.map(ex => ({ ...ex, xpPending: true })),
+                }
+              : w
+          ),
+        }));
+      }
+    },
+    [apiKey, setUser, user.bodyweightLog, user.modes?.freeWeightsEnabled]
+  );
+
+  const handleDeleteScheduledWorkout = useCallback(
+    (workoutId: string) => {
+      setUser(prev => ({
+        ...prev,
+        scheduledWorkouts: (prev.scheduledWorkouts || []).filter(w => w.id !== workoutId),
+      }));
+    },
+    [setUser]
+  );
+
+  const handleToggleWorkoutExercise = useCallback(
+    (workoutId: string, exerciseId: string) => {
+      const workout = (user.scheduledWorkouts || []).find(w => w.id === workoutId);
+      const exercise = workout?.exercises.find(e => e.id === exerciseId);
+      if (!workout || !exercise) return;
+
+      const todayStr = getTodayKey(getCurrentDate());
+      const alreadyCompletedToday = (user.completedWorkoutExerciseIdsByDate?.[todayStr] || []).includes(exerciseId);
+
+      setUser(prev => {
+        const currentIds = prev.completedWorkoutExerciseIdsByDate?.[todayStr] || [];
+        const nextIds = alreadyCompletedToday
+          ? currentIds.filter(id => id !== exerciseId)
+          : [...currentIds, exerciseId];
+
+        const nextWorkoutsStreak = !alreadyCompletedToday
+          ? recordStreakCompletion(prev.streaks.workouts, todayStr, Boolean(prev.modes?.vacationPaused))
+          : prev.streaks.workouts || createEmptyStreakTrack(0, null);
+
+        return {
+          ...prev,
+          completedWorkoutExerciseIdsByDate: {
+            ...(prev.completedWorkoutExerciseIdsByDate || {}),
+            [todayStr]: nextIds,
+          },
+          streaks: {
+            ...prev.streaks,
+            workouts: nextWorkoutsStreak,
+          },
+        };
+      });
+
+      if (!alreadyCompletedToday) {
+        handleGrantReward(exercise.xpReward, exercise.creditReward, exercise.stat, `workout-${exerciseId}`);
+      }
+    },
+    [user.scheduledWorkouts, user.completedWorkoutExerciseIdsByDate, getCurrentDate, setUser, handleGrantReward]
+  );
 
   const handleGenerateQuests = useCallback(async () => {
     setIsLoadingQuests(true);
     setError(null);
     try {
-      
       const now = getCurrentDate();
-
-      let shouldGenerateWeeklyBoss = false;
-      if (user.lastWeeklyBossDate) {
-          const lastBossDate = new Date(user.lastWeeklyBossDate);
-          const oneWeek = 7 * 24 * 60 * 60 * 1000;
-          if (now.getTime() - lastBossDate.getTime() >= oneWeek) {
-              shouldGenerateWeeklyBoss = true;
-          }
-      } else {
-          shouldGenerateWeeklyBoss = true; // First time ever
-      }
-
       const contextualData: { [key: string]: string } = {};
       if (integrations.find(i => i.id === 'google_calendar' && i.connected)) {
-          try {
-            const events = await getUpcomingEvents();
-            contextualData['Google Calendar'] = formatEventsForPrompt(events);
-          } catch (e) {
-             const errorMessage = e instanceof Error ? e.message : "Unknown error.";
-             setSystemMessages(prev => [{id: `gcal-err-${Date.now()}`, text: `Google Calendar Sync Failed: ${errorMessage}`, timestamp: 'Just now', type: 'warning'}, ...prev]);
-          }
+        try {
+          const events = await getUpcomingEvents();
+          contextualData['Google Calendar'] = formatEventsForPrompt(events);
+        } catch (e) {
+          const errorMessage = e instanceof Error ? e.message : 'Unknown error.';
+          setSystemMessages(prev => [{ id: `gcal-err-${Date.now()}`, text: `Calendar sync failed: ${errorMessage}`, timestamp: 'Now', type: 'warning' }, ...prev]);
+        }
       }
       if (integrations.find(i => i.id === 'github' && i.connected)) {
-          contextualData['GitHub'] = formatGithubActivityForPrompt(await getRecentActivity());
+        contextualData['GitHub'] = formatGithubActivityForPrompt(await getRecentActivity());
       }
-      
-      const newQuestsData = await generateDailyQuests(apiKey, user, contextualData, chatHistory, shouldGenerateWeeklyBoss);
 
-      const nowWithOffset = getCurrentDate();
+      const newQuestsData = await generateDailyQuests(apiKey, user, contextualData, chatHistory, false);
+      const newQuests: Quest[] = newQuestsData.map(q => ({
+        ...q,
+        realm: sanitizeRealm(q.realm),
+        status: QuestStatus.Pending,
+        deadline: getFutureDateWithOffset(now, q.deadlineHours || 24).toISOString(),
+        penalty: q.penalty || { type: 'xp', amount: Math.max(1, Math.floor(q.xp_reward * 0.25)) },
+      }));
 
-      const newQuests = newQuestsData.map(q => {
-          const deadlineDate = getFutureDateWithOffset(nowWithOffset, q.deadlineHours || 24);
-
-          if (!q.isMystery && !q.penalty) {
-              q.penalty = { type: 'xp', amount: Math.max(1, Math.floor(q.xp_reward * 0.25)) };
-          }
-          
-          return {
-              ...q,
-              status: QuestStatus.Pending,
-              deadline: deadlineDate.toISOString(),
-          };
-      });
-      
-      if (shouldGenerateWeeklyBoss && newQuests.some(q => q.isWeeklyBoss)) {
-          setUser(prev => ({...prev, lastWeeklyBossDate: now.toISOString() }));
-      }
-      
       setQuests(newQuests);
-      setSystemMessages(prev => [{id: `quests-gen-${Date.now()}`, text: 'New daily quests have been generated.', timestamp: 'Just now', type: 'system'}, ...prev]);
-
+      setSystemMessages(prev => [{ id: `quests-gen-${Date.now()}`, text: 'Daily quests updated.', timestamp: 'Now', type: 'system' }, ...prev]);
     } catch (e: unknown) {
-      const errorMessage = e instanceof Error ? e.message : "An unknown error occurred.";
+      const errorMessage = e instanceof Error ? e.message : 'An unknown error occurred.';
       setError(errorMessage);
-      setSystemMessages(prev => [{id: `quests-err-${Date.now()}`, text: `Quest Generation Failed: ${errorMessage}`, timestamp: 'Just now', type: 'warning'}, ...prev]);
     } finally {
       setIsLoadingQuests(false);
     }
-  }, [apiKey, user, integrations, chatHistory, getCurrentDate, getFutureDateWithOffset, setUser]);
-  
- const handleGrantReward = useCallback((
-    baseXp: number,
-    baseCredits: number,
-    realm: Realm,
-    activitySource: string, // e.g., questId, 'lootbox', topicId
-    userUpdateFn?: (user: User) => Partial<User> // Optional function for additional updates
-) => {
-    setUser(prevUser => {
-        // --- 1. Calculate final amounts
-        let finalXp = baseXp;
-        let finalCredits = baseCredits;
+  }, [apiKey, user, integrations, chatHistory, getCurrentDate, getFutureDateWithOffset]);
 
-        prevUser.activeBuffs.forEach(buff => {
-            if (buff.effect.type === 'XP_BOOST' && (!buff.effect.realms || buff.effect.realms.length === 0 || buff.effect.realms.includes(realm))) {
-                finalXp = Math.floor(finalXp * (buff.effect.value || 1));
-            }
-        });
-        const dailySyncBonus = prevUser.streaks.daily_streak * 1;
-        finalXp = Math.floor(finalXp * (1 + dailySyncBonus / 100));
+  const handleCompleteMajorGoal = useCallback(
+    (goal: MajorGoal) => {
+      const realm = goal.skillId ? sanitizeRealm(user.skill_tree[goal.skillId]?.realm) : Realm.Mind;
+      handleGrantReward(goal.xp_reward, goal.credit_reward, realm, goal.id, u => ({
+        bossQuestsCompleted: u.bossQuestsCompleted + 1,
+        completedMajorGoals: [...(u.completedMajorGoals || []), goal],
+      }));
+      setMajorGoals(prev => prev.filter(g => g.id !== goal.id));
+    },
+    [user.skill_tree, handleGrantReward]
+  );
 
-        // --- 2. Handle side-effects (notifications)
-        if (finalXp !== baseXp && baseXp > 0) {
-            setRewardNotifications(prev => [...prev, { id: `reward-xp-${Date.now()}`, type: 'xp', originalAmount: baseXp, finalAmount: finalXp }]);
-        }
-        if (finalCredits !== baseCredits && baseCredits > 0) {
-             setRewardNotifications(prev => [...prev, { id: `reward-cr-${Date.now()}`, type: 'credits', originalAmount: baseCredits, finalAmount: finalCredits }]);
-        }
+  const handleOpenLootbox = useCallback(() => {
+    const today = getTodayKey(getCurrentDate());
+    if (lastLootboxClaim === today) return;
 
-        // --- 3. Calculate level up
-        let newXpTotal = prevUser.xp_total + finalXp;
-        let newLevel = prevUser.level_overall;
-        let newRank = prevUser.rank;
-        let xpForNext = prevUser.xpToNextLevel;
-
-        while (newXpTotal >= xpForNext) {
-            newXpTotal -= xpForNext;
-            newLevel++;
-            xpForNext = getXpThresholdForLevel(newLevel);
-            newRank = getRankForLevel(newLevel);
-        }
-        
-        // --- 4. Log Activity
-        const todayStr = getCurrentDate().toISOString().split('T')[0];
-        if (finalXp > 0) {
-            setActivityLog(prev => [...prev, { date: todayStr, skillId: activitySource, xp: finalXp }]);
-        }
-        
-        // --- 5. Construct the new user state
-        let updatedUser: User = {
-            ...prevUser,
-            level_overall: newLevel,
-            rank: newRank,
-            xp_total: newXpTotal,
-            xpToNextLevel: xpForNext,
-            stats: { ...prevUser.stats, [realm]: prevUser.stats[realm] + 1 },
-            wallet: { ...prevUser.wallet, credits: prevUser.wallet.credits + finalCredits },
-        };
-
-        // --- 6. Apply any additional updates
-        if (userUpdateFn) {
-            const additionalUpdates = userUpdateFn(updatedUser);
-            updatedUser = { ...updatedUser, ...additionalUpdates };
-        }
-
-        return updatedUser;
-    });
-}, [getCurrentDate]);
-
-const handleCompleteQuest = useCallback((questId: string) => {
-    const quest = quests.find(q => q.id === questId);
-    if (!quest) return;
-
-    const questCompleter = (user: User): Partial<User> => {
-        const today = getCurrentDate().toISOString().split('T')[0];
-        let newStreak = user.streaks.daily_streak;
-        if (user.streaks.lastQuestCompletionDate !== today) {
-            newStreak++;
-        }
-        return {
-            streaks: { daily_streak: newStreak, lastQuestCompletionDate: today },
-            questsCompleted: user.questsCompleted + 1,
-            bossQuestsCompleted: user.bossQuestsCompleted + (quest.isBossQuest || quest.isWeeklyBoss ? 1 : 0),
-        };
-    };
-
-    handleGrantReward(quest.xp_reward, quest.credit_reward, quest.realm, questId, questCompleter);
-    setQuests(prev => prev.filter(q => q.id !== questId));
-
-}, [quests, getCurrentDate, handleGrantReward]);
-
-const handleCompleteMajorGoal = useCallback((goal: MajorGoal) => {
-    const realm = goal.skillId ? user.skill_tree[goal.skillId]?.realm || Realm.Meta : Realm.Meta;
-    
-    const goalCompleter = (user: User): Partial<User> => {
-        const updatedCompletedGoals = [...(user.completedMajorGoals || []), goal];
-        return {
-            bossQuestsCompleted: user.bossQuestsCompleted + 1,
-            completedMajorGoals: updatedCompletedGoals
-        };
-    };
-
-    handleGrantReward(goal.xp_reward, goal.credit_reward, realm, goal.id, goalCompleter);
-
-    setMajorGoals(prev => prev.filter(g => g.id !== goal.id));
-    setSystemMessages(prev => [{ id: `goal-complete-${Date.now()}`, text: `Major Goal Completed: ${goal.title}! Rewards granted.`, timestamp: 'Just now', type: 'reward'}, ...prev]);
-}, [user.skill_tree, handleGrantReward]);
-
-const handleOpenLootbox = useCallback(() => {
-    const today = getCurrentDate().toISOString().split('T')[0];
-    if (lastLootboxClaim === today) {
-        setSystemMessages(prev => [{id: `loot-claimed-${Date.now()}`, text: 'Daily lootbox already claimed.', timestamp: 'Just now', type: 'info'}, ...prev]);
-        return;
-    }
-
-    const streak = user.streaks.daily_streak;
-    const streakBonusMultiplier = 1 + (Math.min(streak, 50) * 0.02); // 2% bonus per day, capped at 100% bonus
-    let rewardText = '';
-    
-    const rewardRoll = Math.random();
-
-    if (rewardRoll < 0.50) { // 50% chance for credits
-        const baseAmount = Math.floor(Math.random() * 51) + 25; // 25-75 credits
-        const finalAmount = Math.floor(baseAmount * streakBonusMultiplier);
-        handleGrantReward(0, finalAmount, Realm.Meta, 'lootbox-credits');
-        rewardText = `You found ${finalAmount} Credits!`;
-        if (streak > 0) {
-            rewardText += ` (includes +${((streakBonusMultiplier - 1) * 100).toFixed(0)}% streak bonus)`;
-        }
-    } else if (rewardRoll < 0.75) { // 25% chance for XP
-        const baseAmount = Math.floor(Math.random() * 51) + 25; // 25-75 XP
-        const finalAmount = Math.floor(baseAmount * streakBonusMultiplier);
-        handleGrantReward(finalAmount, 0, Realm.Meta, 'lootbox-xp');
-        rewardText = `You gained ${finalAmount} bonus XP!`;
-        if (streak > 0) {
-            rewardText += ` (includes +${((streakBonusMultiplier - 1) * 100).toFixed(0)}% streak bonus)`;
-        }
-    } else if (rewardRoll < 0.85) { // 10% chance for gems
-        const baseAmount = Math.floor(Math.random() * 2) + 1; // 1-2 gems
-        const finalAmount = baseAmount + Math.floor(streak / 10); // +1 gem every 10 streak days
-        setUser(prev => ({ ...prev, wallet: { ...prev.wallet, gems: prev.wallet.gems + finalAmount }}));
-        rewardText = `RARE DROP! You found ${finalAmount} Gem(s)!`;
-        if (streak >= 10) {
-            rewardText += ` (includes bonus from streak)`;
-        }
-    } else { // 15% chance for an item
-        const potentialItems = storeItems.filter(item => item.category === 'Utility' || item.category === 'Buff');
-        if (potentialItems.length > 0) {
-            const droppedItem = potentialItems[Math.floor(Math.random() * potentialItems.length)];
-            setUser(prev => {
-                const newInventory = [...prev.inventory];
-                const existingItem = newInventory.find(i => i.itemId === droppedItem.id);
-                if (existingItem) {
-                    existingItem.quantity++;
-                } else {
-                    newInventory.push({ itemId: droppedItem.id, quantity: 1 });
-                }
-                return { ...prev, inventory: newInventory };
-            });
-            rewardText = `EPIC DROP! You found a "${droppedItem.name}"! It has been added to your inventory.`;
-        } else {
-            // Fallback to credits if no items are available
-            const amount = 50;
-            handleGrantReward(0, amount, Realm.Meta, 'lootbox-credits-fallback');
-            rewardText = `You found a fallback reward of ${amount} Credits!`;
-        }
-    }
-
+    const streak = user.streaks?.dailies?.current ?? user.streaks.daily_streak ?? 0;
+    const mult = 1 + Math.min(streak, 50) * 0.02;
+    const baseCredits = Math.floor(Math.random() * 51) + 25;
+    handleGrantReward(0, Math.floor(baseCredits * mult), Realm.Constitution, 'lootbox-credits');
     setLastLootboxClaim(today);
-    setSystemMessages(prev => [{id: `loot-reward-${Date.now()}`, text: rewardText, timestamp: 'Just now', type: 'reward'}, ...prev]);
-}, [lastLootboxClaim, getCurrentDate, setUser, handleGrantReward, user.streaks.daily_streak, storeItems]);
+  }, [lastLootboxClaim, getCurrentDate, user.streaks, handleGrantReward]);
 
-const handleUpdateTopicDifficulty = useCallback((topicId: string, newDifficulty: TopicDifficulty) => {
-    const topic = user.knowledgeBase[topicId];
-    if (!topic || topic.difficulty === newDifficulty) return;
-
-    const oldDifficulty = topic.difficulty;
-    const oldTopicXp = TOPIC_XP_MAP[oldDifficulty] || 0;
-    const newTopicXp = TOPIC_XP_MAP[newDifficulty] || 0;
-    const xpDifference = newTopicXp - oldTopicXp;
-
-    setUser(prevUser => {
-        // 1. Update knowledge base
-        const newKnowledgeBase = { ...prevUser.knowledgeBase };
-        if (newKnowledgeBase[topicId]) {
-            newKnowledgeBase[topicId].difficulty = newDifficulty;
-        }
-
-        // 2. Recalculate skill tree based on new knowledge base
-        const newSkillTree = recalculateSkillTree(prevUser.skill_tree, newKnowledgeBase);
-
-        // 3. Handle User Level and XP
-        let newXpTotal = prevUser.xp_total + xpDifference;
-        let newLevel = prevUser.level_overall;
-        let newRank = prevUser.rank;
-        let xpForNext = prevUser.xpToNextLevel;
-
-        if (xpDifference > 0) {
-            while (newXpTotal >= xpForNext) {
-                newXpTotal -= xpForNext;
-                newLevel++;
-                xpForNext = getXpThresholdForLevel(newLevel);
-                newRank = getRankForLevel(newLevel);
-            }
-        } else if (xpDifference < 0) {
-            while (newXpTotal < 0) {
-                if (newLevel === 1) {
-                    newXpTotal = 0;
-                    break;
-                }
-                newLevel--;
-                const prevLevelXpThreshold = getXpThresholdForLevel(newLevel);
-                newXpTotal += prevLevelXpThreshold;
-                xpForNext = prevLevelXpThreshold;
-                newRank = getRankForLevel(newLevel);
-            }
-        }
-        
+  const handleUpdateTopicDifficulty = useCallback(
+    (topicId: string, newDifficulty: TopicDifficulty) => {
+      const topic = user.knowledgeBase[topicId];
+      if (!topic || topic.difficulty === newDifficulty) return;
+      setUser(prevUser => {
+        const nextKb = { ...prevUser.knowledgeBase, [topicId]: { ...topic, difficulty: newDifficulty } };
         return {
-            ...prevUser,
-            knowledgeBase: newKnowledgeBase,
-            skill_tree: newSkillTree,
-            level_overall: newLevel,
-            rank: newRank,
-            xp_total: Math.floor(newXpTotal),
-            xpToNextLevel: xpForNext,
+          ...prevUser,
+          knowledgeBase: nextKb,
+          skill_tree: recalculateSkillTree(prevUser.skill_tree, nextKb),
         };
-    });
-}, [user.knowledgeBase]);
+      });
+    },
+    [user.knowledgeBase, setUser]
+  );
 
-  const handleBuyItem = useCallback((item: StoreItem) => {
-      if (user.wallet.credits < item.cost) {
-          setSystemMessages(prev => [{id: `buy-fail-${Date.now()}`, text: 'Insufficient credits.', timestamp: 'Just now', type: 'warning'}, ...prev]);
-          return;
-      }
+  const handleBuyItem = useCallback(
+    (item: StoreItem) => {
+      if (user.wallet.credits < item.cost) return;
       setUser(prev => {
-        const newInventory = [...prev.inventory];
-        const existingItem = newInventory.find(i => i.itemId === item.id);
-        if (existingItem) {
-            existingItem.quantity++;
-        } else {
-            newInventory.push({ itemId: item.id, quantity: 1 });
-        }
+        const nextInv = [...prev.inventory];
+        const existing = nextInv.find(i => i.itemId === item.id);
+        if (existing) existing.quantity++;
+        else nextInv.push({ itemId: item.id, quantity: 1 });
         return {
           ...prev,
           wallet: { ...prev.wallet, credits: prev.wallet.credits - item.cost },
-          inventory: newInventory
-        }
-      });
-      setSystemMessages(prev => [{id: `buy-ok-${Date.now()}`, text: `Acquired: ${item.name}.`, timestamp: 'Just now', type: 'info'}, ...prev]);
-  }, [user.wallet.credits, setUser]);
-
-  const handleUseItem = useCallback((itemId: string) => {
-    const itemToUse = storeItems.find(i => i.id === itemId);
-    const inventoryItem = user.inventory.find(i => i.itemId === itemId);
-    if (!itemToUse || !inventoryItem) return;
-
-    let success = true;
-    switch(itemToUse.effect.type) {
-      case 'XP_BOOST':
-        setUser(prev => {
-          const now = Date.now();
-          const expiry = now + (itemToUse.effect.duration || 24) * 3600 * 1000;
-          const newBuff: ActiveBuff = {
-            itemId: itemToUse.id,
-            itemName: itemToUse.name,
-            expiryTimestamp: expiry,
-            effect: itemToUse.effect,
-          };
-          return { ...prev, activeBuffs: [...prev.activeBuffs, newBuff] };
-        });
-        break;
-      case 'STREAK_SAVER':
-        // Logic to apply this would be elsewhere (e.g., daily reset check)
-        break;
-      case 'QUEST_REROLL':
-        handleGenerateQuests();
-        break;
-      case 'INSTANT_STREAK':
-         setUser(prev => ({...prev, streaks: {...prev.streaks, daily_streak: 3}}));
-         break;
-      default:
-        success = false;
-        break;
-    }
-
-    if (success) {
-        setUser(prev => {
-          const newInventory = prev.inventory.map(i => {
-            if (i.itemId === itemId) {
-              return { ...i, quantity: i.quantity - 1 };
-            }
-            return i;
-          }).filter(i => i.quantity > 0);
-          return { ...prev, inventory: newInventory };
-        });
-        setSystemMessages(prev => [{id: `use-item-${Date.now()}`, text: `Activated: ${itemToUse.name}.`, timestamp: 'Just now', type: 'info'}, ...prev]);
-    }
-  }, [storeItems, user.inventory, setUser, handleGenerateQuests]);
-
-  const handleStakeCredits = useCallback((amount: number) => {
-      setUser(prev => {
-          const stakeableAmount = Math.min(amount, prev.wallet.credits);
-          const stakingLimit = prev.level_overall * 100;
-          const roomToStake = Math.max(0, stakingLimit - prev.staked_credits);
-          const finalAmount = Math.min(stakeableAmount, roomToStake);
-          
-          if (finalAmount <= 0) return prev;
-          
-          return {
-              ...prev,
-              wallet: { ...prev.wallet, credits: prev.wallet.credits - finalAmount },
-              staked_credits: prev.staked_credits + finalAmount,
-          }
-      });
-  }, [setUser]);
-
-  const handleWithdrawCredits = useCallback((amount: number) => {
-      setUser(prev => {
-          const withdrawableAmount = Math.min(amount, prev.staked_credits);
-          if (withdrawableAmount <= 0) return prev;
-          return {
-              ...prev,
-              wallet: { ...prev.wallet, credits: prev.wallet.credits + withdrawableAmount },
-              staked_credits: prev.staked_credits - withdrawableAmount,
-          }
-      });
-  }, [setUser]);
-
-  const handleStakeBuff = useCallback((itemId: string) => {
-    setUser(prev => {
-        const inventoryItem = prev.inventory.find(i => i.itemId === itemId);
-        if (!inventoryItem || inventoryItem.quantity <= 0) return prev;
-
-        const currentStakedCount = prev.stakedBuffs[itemId] || 0;
-        const buffStakingLimit = Math.floor(prev.level_overall / 10) + 1;
-        if (currentStakedCount >= buffStakingLimit) {
-            setSystemMessages(p => [{id: `stake-limit-${Date.now()}`, text: 'Infusion limit reached for this buff at your current level.', timestamp: 'Just now', type: 'warning'}, ...p]);
-            return prev;
-        }
-
-        const newInventory = prev.inventory.map(i => i.itemId === itemId ? { ...i, quantity: i.quantity - 1 } : i).filter(i => i.quantity > 0);
-        const newStakedBuffs = { ...prev.stakedBuffs, [itemId]: currentStakedCount + 1 };
-        
-        return {
-            ...prev,
-            inventory: newInventory,
-            stakedBuffs: newStakedBuffs,
+          inventory: nextInv,
         };
-    });
-  }, [setUser]);
+      });
+    },
+    [user.wallet.credits, setUser]
+  );
 
-  const handleSendMessage = useCallback(async (message: string) => {
-    const userMessage: ChatMessage = { id: `chat-${Date.now()}`, text: message, sender: 'user', timestamp: new Date().toLocaleTimeString() };
-    const newHistory = [...chatHistory, userMessage];
-    setChatHistory(newHistory);
-    setIsChatbotLoading(true);
+  const handleUseItem = useCallback(
+    (itemId: string) => {
+      const itemToUse = storeItems.find(i => i.id === itemId);
+      const inventoryItem = user.inventory.find(i => i.itemId === itemId);
+      if (!itemToUse || !inventoryItem) return;
 
-    try {
-        const { text, functionCalls } = await getAiChatResponseAndActions(apiKey, user, newHistory, message, quests, majorGoals, storeItems);
-        
-        if (functionCalls) {
-            for (const call of functionCalls) {
-                const args: any = call.args;
-                switch(call.name) {
-                    case 'addQuest':
-                        const questArgs = args as Partial<Quest>;
-                        const newQuestData: Omit<Quest, 'id' | 'status' | 'source'> = {
-                          title: questArgs.title || 'AI Generated Quest',
-                          description: questArgs.description || '',
-                          realm: questArgs.realm || Realm.Mind,
-                          knowledgeTopics: [],
-                          xp_reward: questArgs.xp_reward || 20,
-                          credit_reward: questArgs.credit_reward || 10,
-                          difficulty: questArgs.difficulty || Difficulty.Easy,
-                          duration_est_min: questArgs.duration_est_min || 30,
-                        };
-                        handleAddPersonalQuest(newQuestData);
-                        break;
-                    case 'completeQuest':
-                        const questToComplete = quests.find(q => q.title.toLowerCase() === (args.questTitle as string)?.toLowerCase());
-                        if (questToComplete) {
-                            handleCompleteQuest(questToComplete.id);
-                        }
-                        break;
-                    case 'addMajorGoal':
-                        const goalArgs = args as Partial<MajorGoal> & { deadlineDays: number };
-                        const deadline = new Date();
-                        deadline.setDate(deadline.getDate() + (goalArgs.deadlineDays || 7));
-                        deadline.setHours(23, 59, 59, 999);
-                        const newGoal: MajorGoal = {
-                            id: `goal-${Date.now()}`,
-                            title: goalArgs.title || 'New Goal',
-                            description: goalArgs.description || '',
-                            type: goalArgs.type || 'Forge',
-                            deadline: deadline.toISOString(),
-                            xp_reward: goalArgs.xp_reward || 500,
-                            credit_reward: goalArgs.credit_reward || 100,
-                            skillId: goalArgs.skillId,
-                            syllabus: goalArgs.syllabus,
-                        };
-                        setMajorGoals(prev => [...prev, newGoal]);
-                        break;
-                    case 'completeMajorGoal':
-                        const goalToComplete = majorGoals.find(g => g.title.toLowerCase() === (args.goalTitle as string)?.toLowerCase());
-                        if (goalToComplete) {
-                            handleCompleteMajorGoal(goalToComplete);
-                        }
-                        break;
-                    case 'buyStoreItem':
-                        const itemToBuy = storeItems.find(i => i.name.toLowerCase() === (args.itemName as string)?.toLowerCase());
-                        if (itemToBuy) {
-                            handleBuyItem(itemToBuy);
-                        }
-                        break;
-                    case 'useInventoryItem':
-                        const itemToUse = storeItems.find(i => i.name.toLowerCase() === (args.itemName as string)?.toLowerCase());
-                        if (itemToUse) {
-                            handleUseItem(itemToUse.id);
-                        }
-                        break;
-                    case 'updateUserState':
-                        const stateUpdate = args as Partial<UserState>;
-                        handleUpdateUserState(stateUpdate);
-                        break;
-                }
-            }
-        }
-        
-        if (text) {
-            const aiMessage: ChatMessage = { id: `chat-${Date.now()}-ai`, text: text, sender: 'ai', timestamp: new Date().toLocaleTimeString() };
-            setChatHistory(prev => [...prev, aiMessage]);
-        }
+      if (itemToUse.effect.type === 'XP_BOOST') {
+        const expiry = Date.now() + (itemToUse.effect.duration || 24) * 3600 * 1000;
+        const newBuff: ActiveBuff = {
+          itemId: itemToUse.id,
+          itemName: itemToUse.name,
+          expiryTimestamp: expiry,
+          effect: itemToUse.effect,
+        };
+        setUser(prev => ({ ...prev, activeBuffs: [...prev.activeBuffs, newBuff] }));
+      } else if (itemToUse.effect.type === 'QUEST_REROLL') {
+        handleGenerateQuests();
+      } else if (itemToUse.effect.type === 'INSTANT_STREAK') {
+        setUser(prev => ({
+          ...prev,
+          streaks: { ...prev.streaks, daily_streak: Math.max(prev.streaks.daily_streak, 3) },
+        }));
+      }
 
-    } catch(e) {
-        console.error("Chatbot Error:", e);
-        const errorMessage: ChatMessage = { id: `chat-err-${Date.now()}`, text: "Error: Could not connect to the AI core.", sender: 'ai', timestamp: new Date().toLocaleTimeString() };
-        setChatHistory(prev => [...prev, errorMessage]);
-    } finally {
-        setIsChatbotLoading(false);
-    }
-  }, [apiKey, chatHistory, user, quests, majorGoals, storeItems]);
-
-  const handleJournalSubmit = useCallback(async (goalId: string, reflection: string) => {
-    const goal = user.completedMajorGoals?.find(g => g.id === goalId);
-    if (!goal) return;
-
-    setIsChatbotLoading(true);
-
-    try {
-      // 1. Grant journaling XP
-      handleGrantReward(25, 0, Realm.Spirit, 'journal-entry');
-
-      // 2. Generate checklist quests
-      const checklistItems = await generateJournalChecklist(apiKey, reflection, goal, user);
-      
-      const newQuests: Quest[] = checklistItems.map((item, index) => ({
-        ...item,
-        id: `journal-quest-${Date.now()}-${index}`,
-        status: QuestStatus.Pending,
-        source: 'ai_system',
-        difficulty: Difficulty.Easy, // Journal quests are simple fix-its
-        credit_reward: 5,
-        duration_est_min: 15,
-        knowledgeTopics: [],
+      setUser(prev => ({
+        ...prev,
+        inventory: prev.inventory
+          .map(i => (i.itemId === itemId ? { ...i, quantity: i.quantity - 1 } : i))
+          .filter(i => i.quantity > 0),
       }));
+    },
+    [storeItems, user.inventory, setUser, handleGenerateQuests]
+  );
 
-      // 3. Create journal entry
-      const newJournalEntry: JournalEntry = {
-        id: `journal-${Date.now()}`,
-        majorGoalId: goal.id,
-        majorGoalTitle: goal.title,
-        reflectionText: reflection,
-        generatedChecklistQuestIds: newQuests.map(q => q.id),
-        timestamp: new Date().toISOString(),
+  const handleStakeCredits = useCallback(
+    (amount: number) => {
+      setUser(prev => {
+        const stakeable = Math.min(amount, prev.wallet.credits);
+        const room = Math.max(0, prev.level_overall * 100 - prev.staked_credits);
+        const finalAmt = Math.min(stakeable, room);
+        if (finalAmt <= 0) return prev;
+        return {
+          ...prev,
+          wallet: { ...prev.wallet, credits: prev.wallet.credits - finalAmt },
+          staked_credits: prev.staked_credits + finalAmt,
+        };
+      });
+    },
+    [setUser]
+  );
+
+  const handleWithdrawCredits = useCallback(
+    (amount: number) => {
+      setUser(prev => {
+        const amt = Math.min(amount, prev.staked_credits);
+        if (amt <= 0) return prev;
+        return {
+          ...prev,
+          wallet: { ...prev.wallet, credits: prev.wallet.credits + amt },
+          staked_credits: prev.staked_credits - amt,
+        };
+      });
+    },
+    [setUser]
+  );
+
+  const handleStakeBuff = useCallback(
+    (itemId: string) => {
+      setUser(prev => {
+        const inv = prev.inventory.find(i => i.itemId === itemId);
+        if (!inv || inv.quantity <= 0) return prev;
+        const curCount = prev.stakedBuffs[itemId] || 0;
+        const limit = Math.floor(prev.level_overall / 10) + 1;
+        if (curCount >= limit) return prev;
+        return {
+          ...prev,
+          inventory: prev.inventory.map(i => (i.itemId === itemId ? { ...i, quantity: i.quantity - 1 } : i)).filter(i => i.quantity > 0),
+          stakedBuffs: { ...prev.stakedBuffs, [itemId]: curCount + 1 },
+        };
+      });
+    },
+    [setUser]
+  );
+
+  const handleUpdateUserState = useCallback(
+    (newState: Partial<UserState>) => {
+      setUser(prev => ({
+        ...prev,
+        state: { ...prev.state, ...newState },
+      }));
+    },
+    [setUser]
+  );
+
+  const handleAddPersonalQuest = useCallback(
+    (questData: Omit<Quest, 'id' | 'status' | 'source'>) => {
+      const deadline = getFutureDateWithOffset(getCurrentDate(), 24);
+      const newQuest: Quest = {
+        ...questData,
+        realm: sanitizeRealm(questData.realm),
+        id: `personal-${Date.now()}`,
+        status: QuestStatus.Pending,
+        source: 'user',
+        deadline: deadline.toISOString(),
+        penalty: { type: 'xp', amount: Math.max(1, Math.floor(questData.xp_reward * 0.25)) },
       };
+      setQuests(prev => [newQuest, ...prev]);
+      setIsAddQuestModalOpen(false);
+    },
+    [getCurrentDate, getFutureDateWithOffset]
+  );
 
-      // 4. Update state
-      setQuests(prev => [...prev, ...newQuests]);
-      setJournalEntries(prev => [...prev, newJournalEntry]);
-      setSystemMessages(prev => [{id: `journal-ok-${Date.now()}`, text: `Journal entry logged for "${goal.title}". Improvement plan generated.`, timestamp: 'Just now', type: 'system'}, ...prev]);
+  const handleSendMessage = useCallback(
+    async (message: string) => {
+      const userMessage: ChatMessage = {
+        id: `chat-${Date.now()}`,
+        text: message,
+        sender: 'user',
+        timestamp: new Date().toLocaleTimeString(),
+      };
+      const newHistory = [...chatHistory, userMessage];
+      setChatHistory(newHistory);
+      setIsChatbotLoading(true);
 
-    } catch (e) {
-      const errorMessage = e instanceof Error ? e.message : "An unknown error occurred.";
-      setSystemMessages(prev => [{id: `journal-err-${Date.now()}`, text: `Journaling Failed: ${errorMessage}`, timestamp: 'Just now', type: 'warning'}, ...prev]);
-    } finally {
-      setIsChatbotLoading(false);
-    }
-  }, [apiKey, user, handleGrantReward]);
+      try {
+        const { text, functionCalls } = await getAiChatResponseAndActions(
+          apiKey,
+          user,
+          newHistory,
+          message,
+          quests,
+          majorGoals,
+          storeItems
+        );
 
-  const handleStartTimedQuest = useCallback((title: string, realm: Realm, estimatedMinutes: number) => {
-    const newTimedQuest: ActiveTimedQuest = {
+        if (functionCalls) {
+          for (const call of functionCalls) {
+            const args: any = call.args;
+            switch (call.name) {
+              case 'addQuest':
+                handleAddPersonalQuest({
+                  title: args.title || 'System Objective',
+                  description: '',
+                  realm: sanitizeRealm(args.realm || Realm.Mind),
+                  knowledgeTopics: [],
+                  xp_reward: args.xp_reward || 25,
+                  credit_reward: args.credit_reward || 10,
+                  difficulty: args.difficulty || Difficulty.Easy,
+                  duration_est_min: 0,
+                });
+                break;
+              case 'completeQuest': {
+                const match = quests.find(q => q.title.toLowerCase().includes((args.questTitle || '').toLowerCase()));
+                if (match) handleCompleteQuest(match.id);
+                break;
+              }
+              case 'updateDailyBaseline':
+                handleUpdateDailyBaseline({
+                  pushups: typeof args.pushups === 'number' ? args.pushups : user.dailyBaseline.pushups,
+                  squats: typeof args.squats === 'number' ? args.squats : user.dailyBaseline.squats,
+                  legLifts: typeof args.legLifts === 'number' ? args.legLifts : user.dailyBaseline.legLifts,
+                  stretchMinutes: typeof args.stretchMinutes === 'number' ? args.stretchMinutes : user.dailyBaseline.stretchMinutes,
+                  runMiles: typeof args.runMiles === 'number' ? args.runMiles : user.dailyBaseline.runMiles,
+                });
+                break;
+              case 'setVacationMode':
+                handleToggleMode('vacationPaused', Boolean(args.paused));
+                break;
+              case 'logBodyweight':
+                if (typeof args.weightLbs === 'number') {
+                  handleAddBodyweightEntry(args.weightLbs, args.note);
+                }
+                break;
+              case 'updateUserState':
+                handleUpdateUserState(args as Partial<UserState>);
+                break;
+            }
+          }
+        }
+
+        if (text) {
+          setChatHistory(prev => [
+            ...prev,
+            { id: `chat-${Date.now()}-ai`, text, sender: 'ai', timestamp: new Date().toLocaleTimeString() },
+          ]);
+        }
+      } catch {
+        setChatHistory(prev => [
+          ...prev,
+          { id: `chat-err-${Date.now()}`, text: 'System link unavailable. Local state remains intact.', sender: 'ai', timestamp: new Date().toLocaleTimeString() },
+        ]);
+      } finally {
+        setIsChatbotLoading(false);
+      }
+    },
+    [
+      apiKey,
+      chatHistory,
+      user,
+      quests,
+      majorGoals,
+      storeItems,
+      handleAddPersonalQuest,
+      handleCompleteQuest,
+      handleUpdateDailyBaseline,
+      handleToggleMode,
+      handleAddBodyweightEntry,
+      handleUpdateUserState,
+    ]
+  );
+
+  const handleJournalSubmit = useCallback(
+    async (goalId: string, reflection: string) => {
+      const goal = user.completedMajorGoals?.find(g => g.id === goalId);
+      if (!goal) return;
+      setIsChatbotLoading(true);
+      try {
+        handleGrantReward(25, 0, Realm.Constitution, 'journal-entry');
+        const checklistItems = await generateJournalChecklist(apiKey, reflection, goal, user);
+        const newQuests: Quest[] = checklistItems.map((item, idx) => ({
+          ...item,
+          realm: sanitizeRealm(item.realm),
+          id: `journal-quest-${Date.now()}-${idx}`,
+          status: QuestStatus.Pending,
+          source: 'ai_system',
+          difficulty: Difficulty.Easy,
+          credit_reward: 5,
+          duration_est_min: 0,
+          knowledgeTopics: [],
+        }));
+        const entry: JournalEntry = {
+          id: `journal-${Date.now()}`,
+          majorGoalId: goal.id,
+          majorGoalTitle: goal.title,
+          reflectionText: reflection,
+          generatedChecklistQuestIds: newQuests.map(q => q.id),
+          timestamp: new Date().toISOString(),
+        };
+        setQuests(prev => [...prev, ...newQuests]);
+        setJournalEntries(prev => [...prev, entry]);
+      } finally {
+        setIsChatbotLoading(false);
+      }
+    },
+    [apiKey, user, handleGrantReward]
+  );
+
+  const handleStartTimedQuest = useCallback(
+    (title: string, realm: Realm, estimatedMinutes: number) => {
+      const timed: ActiveTimedQuest = {
         title,
-        realm,
+        realm: sanitizeRealm(realm),
         estimatedMinutes,
         startTime: new Date().toISOString(),
-    };
-    setUser(prev => ({ ...prev, activeTimedQuest: newTimedQuest }));
-    setView('timer');
-    setSystemMessages(prev => [{
-        id: `timer-start-${Date.now()}`,
-        text: `Timed quest started: "${title}". Estimated time: ${estimatedMinutes} minutes.`,
-        timestamp: 'Just now',
-        type: 'info'
-    }, ...prev]);
-  }, [setUser]);
+      };
+      setUser(prev => ({ ...prev, activeTimedQuest: timed }));
+      setView('timer');
+    },
+    [setUser]
+  );
 
   const handleCompleteTimedQuest = useCallback(() => {
     const activeQuest = user.activeTimedQuest;
     if (!activeQuest) return;
-
-    const startTime = new Date(activeQuest.startTime).getTime();
-    const endTime = Date.now();
-    const elapsedSeconds = Math.floor((endTime - startTime) / 1000);
-    const elapsedMinutes = elapsedSeconds / 60;
-    
+    const elapsedMinutes = Math.max(1, (Date.now() - new Date(activeQuest.startTime).getTime()) / 60000);
     const baseXp = Math.floor(activeQuest.estimatedMinutes * 1.5);
     const baseCredits = Math.floor(activeQuest.estimatedMinutes * 0.5);
-
-    let bonusXp = 0;
-    let bonusCredits = 0;
-    let bonusMessage = '';
-
-    if (elapsedMinutes <= activeQuest.estimatedMinutes) {
-        const timeSavedRatio = (activeQuest.estimatedMinutes - elapsedMinutes) / activeQuest.estimatedMinutes;
-        const bonusPercentage = Math.min(timeSavedRatio, 0.5); // Cap bonus at 50%
-        bonusXp = Math.floor(baseXp * bonusPercentage);
-        bonusCredits = Math.floor(baseCredits * bonusPercentage);
-        bonusMessage = ` Time bonus: +${bonusXp} XP, +${bonusCredits} Credits!`;
-    }
-    
-    handleGrantReward(baseXp + bonusXp, baseCredits + bonusCredits, activeQuest.realm, 'timed-quest');
-
-    setSystemMessages(prev => [{
-        id: `timer-complete-${Date.now()}`,
-        text: `Timed quest "${activeQuest.title}" completed in ${Math.round(elapsedMinutes)}m. Reward: +${baseXp + bonusXp} XP, +${baseCredits + bonusCredits} Credits.${bonusMessage}`,
-        timestamp: 'Just now',
-        type: 'reward'
-    }, ...prev]);
-    
+    handleGrantReward(baseXp, baseCredits, activeQuest.realm, 'timed-quest');
     setUser(prev => ({ ...prev, activeTimedQuest: null }));
     setView('dashboard');
-
   }, [user.activeTimedQuest, setUser, handleGrantReward]);
 
   const handleIntegrationToggle = useCallback((id: string) => {
-    setIntegrations(prev => prev.map(i => i.id === id ? { ...i, connected: !i.connected } : i));
+    setIntegrations(prev => prev.map(i => (i.id === id ? { ...i, connected: !i.connected } : i)));
   }, []);
 
-  const handleSetActiveArc = useCallback((id: string | null) => {
-    setActiveArcId(id);
-    const activeArc = allArcs.find(arc => arc.id === id);
-    setUser(prev => ({...prev, activeArc: activeArc || null}));
-    if (activeArc) {
-        setSystemMessages(prev => [{id: `arc-set-${Date.now()}`, text: `Arc Activated: ${activeArc.title}`, timestamp: 'Just now', type: 'system'}, ...prev]);
-    } else {
-        setSystemMessages(prev => [{id: `arc-clear-${Date.now()}`, text: `Active Arc has been deactivated.`, timestamp: 'Just now', type: 'system'}, ...prev]);
-    }
-  }, [allArcs, setUser]);
+  const handleSetActiveArc = useCallback(
+    (id: string | null) => {
+      setActiveArcId(id);
+      const chosen = allArcs.find(arc => arc.id === id) || null;
+      setUser(prev => ({ ...prev, activeArc: chosen }));
+    },
+    [allArcs, setUser]
+  );
 
-  const handleAddPersonalQuest = useCallback((questData: Omit<Quest, 'id' | 'status' | 'source'>) => {
-    const deadline = getFutureDateWithOffset(getCurrentDate(), 24);
-    const newQuest: Quest = {
-      ...questData,
-      id: `personal-${Date.now()}`,
-      status: QuestStatus.Pending,
-      source: 'user',
-      deadline: deadline.toISOString(),
-      penalty: { type: 'xp', amount: Math.max(1, Math.floor(questData.xp_reward * 0.25)) },
-    };
-    setQuests(prev => [newQuest, ...prev]);
-    setIsAddQuestModalOpen(false);
-  }, [getCurrentDate, getFutureDateWithOffset]);
-  
-  const handleSaveSkill = useCallback((skillData: { id?: string; name: string; realm: Realm }) => {
+  const handleSaveArc = useCallback(
+    (arcData: Omit<Arc, 'id'>, isFromAi: boolean) => {
+      if (editingArc) {
+        const updated: Arc = { ...editingArc, ...arcData };
+        setAllArcs(prev => prev.map(a => (a.id === editingArc.id ? updated : a)));
+        if (activeArcId === editingArc.id) {
+          setUser(prev => ({ ...prev, activeArc: updated }));
+        }
+        setEditingArc(null);
+      } else {
+        const newArc: Arc = { ...arcData, id: `arc-${Date.now()}`, isGenerated: isFromAi };
+        setAllArcs(prev => [...prev, newArc]);
+      }
+      setIsArcModalOpen(false);
+    },
+    [editingArc, activeArcId, setUser]
+  );
+
+  const handleDeleteArc = useCallback(
+    (arcId: string) => {
+      if (activeArcId === arcId) handleSetActiveArc(null);
+      setAllArcs(prev => prev.filter(a => a.id !== arcId));
+    },
+    [activeArcId, handleSetActiveArc]
+  );
+
+  const handleSaveSkill = useCallback(
+    (skillData: { id?: string; name: string; realm: Realm }) => {
       setUser(prev => {
-          const newSkillTree = { ...prev.skill_tree };
-          if (skillData.id) { // Editing existing skill
-              newSkillTree[skillData.id] = { ...newSkillTree[skillData.id], ...skillData };
-          } else { // Adding new skill
-              const id = skillData.name.toLowerCase().replace(/\s/g, '_') + `_${Date.now()}`;
-              newSkillTree[id] = {
-                  id,
-                  name: skillData.name,
-                  realm: skillData.realm,
-                  level: 1,
-                  xp: 0,
-                  xpToNextLevel: getXpThresholdForSkillLevel(1, 1.0),
-                  priority: 3,
-                  isActive: true,
-                  xpScale: 1.0
-              };
-          }
-          return { ...prev, skill_tree: newSkillTree };
+        const nextTree = { ...prev.skill_tree };
+        const cleanRealm = sanitizeRealm(skillData.realm);
+        if (skillData.id && nextTree[skillData.id]) {
+          nextTree[skillData.id] = { ...nextTree[skillData.id], name: skillData.name, realm: cleanRealm };
+        } else {
+          const id = `${skillData.name.toLowerCase().replace(/\s+/g, '_')}_${Date.now()}`;
+          nextTree[id] = {
+            id,
+            name: skillData.name,
+            realm: cleanRealm,
+            level: 1,
+            xp: 0,
+            xpToNextLevel: getXpThresholdForSkillLevel(1, 1.0),
+            priority: 3,
+            isActive: true,
+            xpScale: 1.0,
+          };
+        }
+        return { ...prev, skill_tree: nextTree };
       });
       setIsSkillModalOpen(false);
       setEditingSkill(null);
-  }, [setUser]);
+    },
+    [setUser]
+  );
 
-  const handleSaveTopic = useCallback((topicData: { id?: string; name: string; skillId: string, difficulty: TopicDifficulty }) => {
-    setUser(prev => {
-        const newKnowledgeBase = { ...prev.knowledgeBase };
-        let newSkillTree = prev.skill_tree;
-        if(topicData.id) { // Editing
-             newKnowledgeBase[topicData.id] = { ...newKnowledgeBase[topicData.id], ...topicData };
-        } else { // Adding
-            const id = `topic-${Date.now()}`;
-            newKnowledgeBase[id] = { ...topicData, id };
-        }
-        newSkillTree = recalculateSkillTree(prev.skill_tree, newKnowledgeBase);
-        return { ...prev, knowledgeBase: newKnowledgeBase, skill_tree: newSkillTree };
-    });
-    setIsTopicModalOpen(false);
-    setEditingTopic(null);
-  }, [setUser]);
-
-  const handleSaveBulkTopics = useCallback((skillId: string, topicNames: string[]) => {
-    setUser(prev => {
-        const newKnowledgeBase = { ...prev.knowledgeBase };
-        topicNames.forEach(name => {
-            const id = `topic-${Date.now()}-${name.replace(/\s/g, '_')}`;
-            newKnowledgeBase[id] = {
-                id,
-                name,
-                skillId,
-                difficulty: TopicDifficulty.Easy,
-            };
-        });
-        const newSkillTree = recalculateSkillTree(prev.skill_tree, newKnowledgeBase);
-        return { ...prev, knowledgeBase: newKnowledgeBase, skill_tree: newSkillTree };
-    });
-    setIsBulkAddModalOpen(false);
-  }, [setUser]);
-  
-  const handleSaveMajorGoal = useCallback((goalData: Omit<MajorGoal, 'id'>) => {
-    setMajorGoals(prev => {
-        if(editingMajorGoal) {
-            return prev.map(g => g.id === editingMajorGoal.id ? { ...g, ...goalData } : g);
+  const handleSaveTopic = useCallback(
+    (topicData: { id?: string; name: string; skillId: string; difficulty: TopicDifficulty }) => {
+      setUser(prev => {
+        const nextKb = { ...prev.knowledgeBase };
+        if (topicData.id && nextKb[topicData.id]) {
+          nextKb[topicData.id] = { ...nextKb[topicData.id], ...topicData };
         } else {
-            const newGoal: MajorGoal = { ...goalData, id: `major-goal-${Date.now()}` };
-            if(!newGoal.penalty) {
-                newGoal.penalty = { type: 'xp', amount: Math.floor(newGoal.xp_reward * 0.25) };
-            }
-            return [...prev, newGoal];
+          const id = `topic-${Date.now()}`;
+          nextKb[id] = { ...topicData, id };
         }
-    });
-    setIsMajorGoalModalOpen(false);
-    setEditingMajorGoal(null);
-  }, [editingMajorGoal]);
+        return {
+          ...prev,
+          knowledgeBase: nextKb,
+          skill_tree: recalculateSkillTree(prev.skill_tree, nextKb),
+        };
+      });
+      setIsTopicModalOpen(false);
+      setEditingTopic(null);
+    },
+    [setUser]
+  );
+
+  const handleSaveBulkTopics = useCallback(
+    (skillId: string, topicNames: string[]) => {
+      setUser(prev => {
+        const nextKb = { ...prev.knowledgeBase };
+        topicNames.forEach(name => {
+          const id = `topic-${Date.now()}-${name.replace(/\s+/g, '_')}`;
+          nextKb[id] = { id, name, skillId, difficulty: TopicDifficulty.Easy };
+        });
+        return {
+          ...prev,
+          knowledgeBase: nextKb,
+          skill_tree: recalculateSkillTree(prev.skill_tree, nextKb),
+        };
+      });
+      setIsBulkAddModalOpen(false);
+    },
+    [setUser]
+  );
+
+  const handleSaveMajorGoal = useCallback(
+    (goalData: Omit<MajorGoal, 'id'>) => {
+      setMajorGoals(prev => {
+        if (editingMajorGoal) {
+          return prev.map(g => (g.id === editingMajorGoal.id ? { ...g, ...goalData } : g));
+        }
+        return [
+          ...prev,
+          {
+            ...goalData,
+            id: `major-goal-${Date.now()}`,
+            penalty: goalData.penalty || { type: 'xp', amount: Math.floor(goalData.xp_reward * 0.25) },
+          },
+        ];
+      });
+      setIsMajorGoalModalOpen(false);
+      setEditingMajorGoal(null);
+    },
+    [editingMajorGoal]
+  );
 
   const handleSaveBulkMajorGoals = useCallback((goals: Omit<MajorGoal, 'id'>[]) => {
-      const newGoals: MajorGoal[] = goals.map(g => ({
-          ...g,
-          id: `major-goal-${Date.now()}-${g.title.replace(/\s/g, '_')}`,
-          penalty: { type: 'xp', amount: Math.floor(g.xp_reward * 0.25) },
-      }));
-      setMajorGoals(prev => [...prev, ...newGoals]);
-      setIsBulkGoalModalOpen(false);
+    const newGoals: MajorGoal[] = goals.map(g => ({
+      ...g,
+      id: `major-goal-${Date.now()}-${g.title.replace(/\s+/g, '_')}`,
+      penalty: { type: 'xp', amount: Math.floor(g.xp_reward * 0.25) },
+    }));
+    setMajorGoals(prev => [...prev, ...newGoals]);
+    setIsBulkGoalModalOpen(false);
   }, []);
 
-  const handleBreakdownSyllabus = useCallback(async (goal: MajorGoal) => {
+  const handleBreakdownSyllabus = useCallback(
+    async (goal: MajorGoal) => {
       if (!goal.skillId || !goal.syllabus) return;
       const skill = user.skill_tree[goal.skillId];
-      if(!skill) return;
-
+      if (!skill) return;
       setGoalForBreakdown(goal);
       setIsBreakdownModalOpen(true);
       setIsGeneratingTopics(true);
       setGeneratedTopics([]);
-
       try {
-          const existingTopics = (Object.values(user.knowledgeBase) as KnowledgeTopic[]).filter((t) => t.skillId === skill.id);
-          const topics = await generateTopicsFromSyllabus(apiKey, goal.syllabus, skill, existingTopics);
-          setGeneratedTopics(topics);
-      } catch (e) {
-          console.error("Syllabus Breakdown Error:", e);
+        const existingTopics = Object.values(user.knowledgeBase).filter(t => t.skillId === skill.id);
+        const topics = await generateTopicsFromSyllabus(apiKey, goal.syllabus, skill, existingTopics);
+        setGeneratedTopics(topics);
       } finally {
-          setIsGeneratingTopics(false);
+        setIsGeneratingTopics(false);
       }
-  }, [apiKey, user.skill_tree, user.knowledgeBase]);
+    },
+    [apiKey, user.skill_tree, user.knowledgeBase]
+  );
 
-  const handleSaveArc = useCallback((arcData: Omit<Arc, 'id'>, isFromAi: boolean) => {
-      const newArc: Arc = {
-          ...arcData,
-          id: `arc-${Date.now()}`,
-          isGenerated: isFromAi,
-      };
-      setAllArcs(prev => [...prev, newArc]);
-      setIsArcModalOpen(false);
-  }, []);
-
-  const handleDeleteArc = useCallback((arcId: string) => {
-      if (activeArcId === arcId) {
-          handleSetActiveArc(null);
-      }
-      setAllArcs(prev => prev.filter(a => a.id !== arcId));
-  }, [activeArcId, handleSetActiveArc]);
-
-  const handleSaveBadge = useCallback((badgeData: Omit<Badge, 'id'>) => {
+  const handleSaveBadge = useCallback(
+    (badgeData: Omit<Badge, 'id'>) => {
       if (editingBadge) {
-          setAllBadges(prev => prev.map(b => b.id === editingBadge.id ? { ...b, ...badgeData } : b));
+        setAllBadges(prev => prev.map(b => (b.id === editingBadge.id ? { ...b, ...badgeData } : b)));
       } else {
-          const newBadge = { ...badgeData, id: `badge-${Date.now()}` };
-          setAllBadges(prev => [...prev, newBadge]);
+        setAllBadges(prev => [...prev, { ...badgeData, id: `badge-${Date.now()}` }]);
       }
       setIsBadgeModalOpen(false);
-  }, [editingBadge]);
+    },
+    [editingBadge]
+  );
 
-  const handleDeleteBadge = useCallback((badgeId: string) => {
+  const handleDeleteBadge = useCallback(
+    (badgeId: string) => {
       setAllBadges(prev => prev.filter(b => b.id !== badgeId));
       setUser(prev => ({ ...prev, unlockedBadges: prev.unlockedBadges.filter(id => id !== badgeId) }));
-  }, [setUser]);
+    },
+    [setUser]
+  );
 
-  const handleSaveStoreItem = useCallback((itemData: Omit<StoreItem, 'id'>) => {
+  const handleSaveStoreItem = useCallback(
+    (itemData: Omit<StoreItem, 'id'>) => {
       if (editingStoreItem) {
-          setStoreItems(prev => prev.map(i => i.id === editingStoreItem.id ? { ...i, ...itemData } : i));
+        setStoreItems(prev => prev.map(i => (i.id === editingStoreItem.id ? { ...i, ...itemData } : i)));
       } else {
-          const newItem = { ...itemData, id: `item-${Date.now()}` };
-          setStoreItems(prev => [...prev, newItem]);
+        setStoreItems(prev => [...prev, { ...itemData, id: `item-${Date.now()}` }]);
       }
       setIsStoreItemModalOpen(false);
-  }, [editingStoreItem]);
+    },
+    [editingStoreItem]
+  );
 
   const handleDeleteStoreItem = useCallback((itemId: string) => {
-      setStoreItems(prev => prev.filter(i => i.id !== itemId));
+    setStoreItems(prev => prev.filter(i => i.id !== itemId));
   }, []);
-
-  const handleUpdateUserState = useCallback((newState: Partial<UserState>) => {
-      setUser(prev => ({
-          ...prev,
-          state: { ...prev.state, ...newState }
-      }));
-  }, [setUser]);
 
   const handleDownloadBackup = useCallback(() => {
     const backupData = {
-        user, quests, storyLog, weeklyProgress, activityLog, systemMessages,
-        integrations, storeItems, allArcs, activeArcId, allBadges, majorGoals,
-        lastLootboxClaim, chatHistory, journalEntries,
+      user,
+      quests,
+      storyLog,
+      weeklyProgress,
+      activityLog,
+      systemMessages,
+      integrations,
+      storeItems,
+      allArcs,
+      activeArcId,
+      allBadges,
+      majorGoals,
+      lastLootboxClaim,
+      chatHistory,
+      journalEntries,
     };
-    const jsonString = JSON.stringify(backupData, null, 2);
-    const blob = new Blob([jsonString], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `levelup-awakening-backup-${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `system-protocol-backup-${getTodayKey(new Date())}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    setSystemMessages(prev => [{ id: `backup-${Date.now()}`, text: 'User data backup downloaded.', timestamp: 'Just now', type: 'system' }, ...prev]);
-  }, [user, quests, storyLog, weeklyProgress, activityLog, systemMessages, integrations, storeItems, allArcs, activeArcId, allBadges, majorGoals, lastLootboxClaim, chatHistory, journalEntries]);
+  }, [
+    user,
+    quests,
+    storyLog,
+    weeklyProgress,
+    activityLog,
+    systemMessages,
+    integrations,
+    storeItems,
+    allArcs,
+    activeArcId,
+    allBadges,
+    majorGoals,
+    lastLootboxClaim,
+    chatHistory,
+    journalEntries,
+  ]);
 
-  const handleUploadBackup = useCallback((file: File) => {
-    if (!window.confirm("Are you sure you want to restore from this backup? All current progress for this user will be overwritten.")) {
-      return;
-    }
-
-    const reader = new FileReader();
-
-    reader.onload = (event) => {
-      try {
-        const content = event.target?.result;
-        if (typeof content !== 'string') {
-          throw new Error("File content is not readable.");
+  const handleUploadBackup = useCallback(
+    (file: File) => {
+      if (!window.confirm('Restore from backup and overwrite current state?')) return;
+      const reader = new FileReader();
+      reader.onload = event => {
+        if (typeof event.target?.result === 'string') {
+          setStateFromData(JSON.parse(event.target.result));
         }
-        const parsedData = JSON.parse(content);
-        const migratedData = migrateLoadedState(parsedData);
-        
-        setStateFromData(migratedData);
-        
-        setSystemMessages(prev => [{ id: `restore-${Date.now()}`, text: 'Data successfully restored from backup.', timestamp: 'Just now', type: 'system' }, ...prev]);
-      } catch (err) {
-        console.error("Failed to parse backup file:", err);
-        const errorMessage = err instanceof Error ? err.message : "Unknown error.";
-        setSystemMessages(prev => [{ id: `restore-err-${Date.now()}`, text: `Failed to restore backup: ${errorMessage}`, timestamp: 'Just now', type: 'warning' }, ...prev]);
-      }
-    };
-
-    reader.onerror = () => {
-      console.error("Failed to read backup file.");
-      setSystemMessages(prev => [{ id: `restore-err-${Date.now()}`, text: 'Failed to read the backup file.', timestamp: 'Just now', type: 'warning' }, ...prev]);
-    };
-
-    reader.readAsText(file);
-  }, [setStateFromData]);
-  
-  const handleRestoreFromFile = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = (event) => {
-        try {
-            const content = event.target?.result;
-            if (typeof content !== 'string') {
-                throw new Error("File content is not readable.");
-            }
-            
-            const parsedData = JSON.parse(content);
-            const migratedData = migrateLoadedState(parsedData);
-            setStateFromData(migratedData);
-            setSystemMessages(prev => [{ id: `restore-login-${Date.now()}`, text: 'Data successfully loaded from file.', timestamp: 'Just now', type: 'system' }, ...prev]);
-
-        } catch (err) {
-             const errorMessage = err instanceof Error ? err.message : "Unknown error.";
-             setError(`Failed to load backup: ${errorMessage}`);
-        }
-    };
-    reader.onerror = () => {
-        setError('Failed to read the backup file.');
-    };
-    reader.readAsText(file);
-  };
+      };
+      reader.readAsText(file);
+    },
+    [setStateFromData]
+  );
 
   const handleGenerateRecommendations = useCallback(async () => {
     setIsRecommendationsModalOpen(true);
@@ -1474,275 +1700,235 @@ const handleUpdateTopicDifficulty = useCallback((topicId: string, newDifficulty:
     try {
       const recs = await generateRecommendations(apiKey, user, majorGoals);
       setAiRecommendations(recs);
-    } catch(e) {
-      console.error(e);
     } finally {
       setIsGeneratingRecommendations(false);
     }
   }, [apiKey, user, majorGoals]);
 
-  const handleSaveRecommendations = useCallback((
-    selectedSkills: { name: string; realm: Realm }[],
-    selectedTopics: { name: string; skillId: string }[]
-  ) => {
-      selectedSkills.forEach(skill => handleSaveSkill(skill));
-      selectedTopics.forEach(topic => handleSaveTopic({ ...topic, difficulty: TopicDifficulty.Easy }));
+  const handleSaveRecommendations = useCallback(
+    (selectedSkills: { name: string; realm: Realm }[], selectedTopics: { name: string; skillId: string }[]) => {
+      selectedSkills.forEach(s => handleSaveSkill(s));
+      selectedTopics.forEach(t => handleSaveTopic({ ...t, difficulty: TopicDifficulty.Easy }));
       setIsRecommendationsModalOpen(false);
-      setSystemMessages(prev => [{id: `recs-add-${Date.now()}`, text: 'AI recommendations have been added to your skill tree.', timestamp: 'Just now', type: 'info'}, ...prev]);
-  }, [handleSaveSkill, handleSaveTopic]);
+    },
+    [handleSaveSkill, handleSaveTopic]
+  );
 
-  const handleToggleSkillActive = useCallback((skillId: string) => {
+  const handleToggleSkillActive = useCallback(
+    (skillId: string) => {
       setUser(prev => {
-          const newSkillTree = { ...prev.skill_tree };
-          if(newSkillTree[skillId]) {
-              newSkillTree[skillId].isActive = !newSkillTree[skillId].isActive;
-          }
-          return { ...prev, skill_tree: newSkillTree };
+        const next = { ...prev.skill_tree };
+        if (next[skillId]) next[skillId] = { ...next[skillId], isActive: !next[skillId].isActive };
+        return { ...prev, skill_tree: next };
       });
-  }, [setUser]);
+    },
+    [setUser]
+  );
 
-  const handleUpdateSkillPriority = useCallback((skillId: string, priority: number) => {
+  const handleUpdateSkillPriority = useCallback(
+    (skillId: string, priority: number) => {
       setUser(prev => {
-          const newSkillTree = { ...prev.skill_tree };
-          if(newSkillTree[skillId]) {
-              newSkillTree[skillId].priority = priority;
-          }
-          return { ...prev, skill_tree: newSkillTree };
+        const next = { ...prev.skill_tree };
+        if (next[skillId]) next[skillId] = { ...next[skillId], priority };
+        return { ...prev, skill_tree: next };
       });
-  }, [setUser]);
+    },
+    [setUser]
+  );
 
-  const handleDeleteTopic = useCallback((topicId: string) => {
-    const topicToDelete = user.knowledgeBase[topicId];
-    if (!topicToDelete) return;
-
-    const updatedQuests = quests.map(q => ({
-        ...q,
-        knowledgeTopics: q.knowledgeTopics.filter(tId => tId !== topicId)
-    }));
-    
-    const questsToRemoveIds = new Set<string>();
-    const finalQuests = updatedQuests.filter(q => {
-        if (q.knowledgeTopics.length === 0 && q.source !== 'user') {
-            questsToRemoveIds.add(q.id);
-            return false;
-        }
-        return true;
-    });
-    setQuests(finalQuests);
-
-    const newKnowledgeBase = { ...user.knowledgeBase };
-    delete newKnowledgeBase[topicId];
-    
-    const newSkillTree = recalculateSkillTree(user.skill_tree, newKnowledgeBase);
-
-    setUser(prev => ({
+  const handleDeleteTopic = useCallback(
+    (topicId: string) => {
+      const nextKb = { ...user.knowledgeBase };
+      delete nextKb[topicId];
+      setUser(prev => ({
         ...prev,
-        knowledgeBase: newKnowledgeBase,
-        skill_tree: newSkillTree,
-    }));
-    
-    let message = `Knowledge topic "${topicToDelete.name}" was deleted.`;
-    if (questsToRemoveIds.size > 0) {
-        message += ` ${questsToRemoveIds.size} related quest(s) were removed.`;
-    }
-    setSystemMessages(prev => [{ id: `delete-topic-${Date.now()}`, text: message, timestamp: 'Just now', type: 'info' }, ...prev]);
-  }, [user.knowledgeBase, user.skill_tree, quests, setUser]);
+        knowledgeBase: nextKb,
+        skill_tree: recalculateSkillTree(prev.skill_tree, nextKb),
+      }));
+    },
+    [user.knowledgeBase, setUser]
+  );
 
-  const handleDeleteSkill = useCallback((skillId: string) => {
-    const skillToDelete = user.skill_tree[skillId];
-    if (!skillToDelete) return;
-
-    const topicsToDeleteIds = (Object.values(user.knowledgeBase) as KnowledgeTopic[]).filter((topic) => topic.skillId === skillId).map((topic) => topic.id);
-    const topicsToDeleteIdsSet = new Set(topicsToDeleteIds);
-
-    const updatedQuests = quests.map(q => ({
-        ...q,
-        knowledgeTopics: q.knowledgeTopics.filter(tId => !topicsToDeleteIdsSet.has(tId))
-    }));
-
-    const questsToRemoveIds = new Set<string>();
-    const finalQuests = updatedQuests.filter(q => {
-        if (q.knowledgeTopics.length === 0 && q.source !== 'user') {
-            questsToRemoveIds.add(q.id);
-            return false;
-        }
-        return true;
-    });
-    setQuests(finalQuests);
-    
-    const newKnowledgeBase = { ...user.knowledgeBase };
-    topicsToDeleteIds.forEach(id => delete newKnowledgeBase[id]);
-
-    const newSkillTree = { ...user.skill_tree };
-    delete newSkillTree[skillId];
-
-    setUser(prev => ({
+  const handleDeleteSkill = useCallback(
+    (skillId: string) => {
+      const nextKb = { ...user.knowledgeBase };
+      Object.keys(nextKb).forEach(k => {
+        if (nextKb[k].skillId === skillId) delete nextKb[k];
+      });
+      const nextTree = { ...user.skill_tree };
+      delete nextTree[skillId];
+      setUser(prev => ({
         ...prev,
-        skill_tree: newSkillTree,
-        knowledgeBase: newKnowledgeBase,
-    }));
-    
-    let message = `Skill "${skillToDelete.name}" and its ${topicsToDeleteIds.length} topics were deleted.`;
-    if (questsToRemoveIds.size > 0) {
-        message += ` ${questsToRemoveIds.size} related quest(s) were removed.`;
-    }
-    setSystemMessages(prev => [{ id: `delete-skill-${Date.now()}`, text: message, timestamp: 'Just now', type: 'info' }, ...prev]);
-  }, [user.skill_tree, user.knowledgeBase, quests, setUser]);
+        skill_tree: nextTree,
+        knowledgeBase: nextKb,
+      }));
+    },
+    [user.knowledgeBase, user.skill_tree, setUser]
+  );
 
-  // --- START: HANDLERS FOR TESTING PANEL ---
-  const handleAddXp = (amount: number) => {
-    handleGrantReward(amount, 0, Realm.Meta, 'dev-xp');
-  };
+  const currentDate = getCurrentDate();
+  const todayStr = getTodayKey(currentDate);
+  const todayDayOfWeek = getDayOfWeekKey(currentDate);
+  const todaysWorkouts = (user.scheduledWorkouts || []).filter(w => w.days.includes(todayDayOfWeek));
+  const completedWorkoutIdsToday = user.completedWorkoutExerciseIdsByDate?.[todayStr] || [];
 
-  const handleAddCredits = (amount: number) => {
-    handleGrantReward(0, amount, Realm.Meta, 'dev-credits');
-  };
+  const renderCombinedStats = () => (
+    <div className="space-y-8">
+      <Analytics
+        user={user}
+        weeklyProgress={weeklyProgress}
+        activityLog={activityLog}
+        currentDate={currentDate}
+        onAddBodyweight={handleAddBodyweightEntry}
+      />
+      <SkillTree
+        user={user}
+        onUpdateTopicDifficulty={handleUpdateTopicDifficulty}
+        onAddSkill={() => setIsSkillModalOpen(true)}
+        onEditSkill={skill => {
+          setEditingSkill(skill);
+          setIsSkillModalOpen(true);
+        }}
+        onDeleteSkill={handleDeleteSkill}
+        onAddTopicToSkill={skillId => {
+          setDefaultSkillForTopic(skillId);
+          setIsTopicModalOpen(true);
+        }}
+        onEditTopic={topic => {
+          setEditingTopic(topic);
+          setIsTopicModalOpen(true);
+        }}
+        onDeleteTopic={handleDeleteTopic}
+        onOpenBulkAddModal={skill => {
+          setSkillForBulkAdd(skill);
+          setIsBulkAddModalOpen(true);
+        }}
+        onUpdateSkillPriority={handleUpdateSkillPriority}
+        onToggleSkillActive={handleToggleSkillActive}
+        onGenerateRecommendations={handleGenerateRecommendations}
+      />
+    </div>
+  );
 
-  const handleAddGems = (amount: number) => {
-    setUser(prev => ({ ...prev, wallet: { ...prev.wallet, gems: prev.wallet.gems + amount }}));
-  };
-
-  const handleSetStat = (realm: Realm, value: number) => {
-    setUser(prev => ({ ...prev, stats: { ...prev.stats, [realm]: value }}));
-  };
-
-  const handleSetStreak = (streak: number) => {
-    setUser(prev => ({ ...prev, streaks: { ...prev.streaks, daily_streak: streak } }));
-  };
-
-  const handleResetLootbox = () => {
-    setLastLootboxClaim(null);
-  };
-  
-  const handleSimpleReset = useCallback(() => {
-    setStateFromData({ user: INITIAL_USER });
-  }, [setStateFromData]);
-
-
-  const handleAddItemToInventory = (itemId: string) => {
-    setUser(prev => {
-        const newInventory = [...prev.inventory];
-        const existingItem = newInventory.find(i => i.itemId === itemId);
-        if (existingItem) {
-            existingItem.quantity++;
-        } else {
-            newInventory.push({ itemId: itemId, quantity: 1 });
-        }
-        return { ...prev, inventory: newInventory };
-    });
-  };
-
-  const handleAddSkillXp = (skillId: string, amount: number) => {
-    setUser(prev => {
-        const newSkillTree = { ...prev.skill_tree };
-        const skill = newSkillTree[skillId];
-        if (!skill) return prev;
-        
-        let currentTotalXp = getTotalXpForSkill(skill);
-        let newTotalXp = currentTotalXp + amount;
-        
-        let newLevel = 1;
-        let xpForNext = getXpThresholdForSkillLevel(1, skill.xpScale);
-
-        while (newTotalXp >= xpForNext) {
-            newTotalXp -= xpForNext;
-            newLevel++;
-            xpForNext = getXpThresholdForSkillLevel(newLevel, skill.xpScale);
-        }
-
-        newSkillTree[skillId] = {
-            ...skill,
-            level: newLevel,
-            xp: Math.floor(newTotalXp),
-            xpToNextLevel: xpForNext,
-        };
-        return { ...prev, skill_tree: newSkillTree };
-    });
-  };
-
-  const handleAddDevQuest = (type: 'timed' | 'mystery') => {
-    const deadline = getFutureDateWithOffset(getCurrentDate(), 1);
-    const newQuest: Quest = {
-        id: `dev-quest-${Date.now()}`,
-        title: type === 'mystery' ? 'A Mysterious Objective' : 'A Time-Sensitive Task',
-        description: `This is a developer-generated quest.`,
-        realm: Realm.Meta,
-        knowledgeTopics: [],
-        xp_reward: 50,
-        credit_reward: 25,
-        difficulty: Difficulty.Medium,
-        duration_est_min: 60,
-        status: QuestStatus.Pending,
-        isMystery: type === 'mystery',
-        deadline: deadline.toISOString(),
-        penalty: { type: 'xp', amount: 15 },
-        source: 'ai_system',
-    };
-    setQuests(prev => [newQuest, ...prev]);
-  };
-
-  const handleRunDiagnostics = (): string[] => {
-    const issues: string[] = [];
-    quests.forEach(q => { q.knowledgeTopics.forEach(topicId => { if (!user.knowledgeBase[topicId]) issues.push(`Quest "${q.title}" links to missing topic ID: ${topicId}`); }); });
-    (Object.values(user.knowledgeBase) as KnowledgeTopic[]).forEach(topic => { if (!user.skill_tree[topic.skillId]) issues.push(`Topic "${topic.name}" links to missing skill ID: ${topic.skillId}`); });
-    user.inventory.forEach(invItem => { if (!storeItems.find(storeItem => storeItem.id === invItem.itemId)) issues.push(`Inventory has missing item ID: ${invItem.itemId}`); });
-    user.unlockedBadges.forEach(badgeId => { if (!allBadges.find(b => b.id === badgeId)) issues.push(`User has missing badge ID: ${badgeId}`); });
-    majorGoals.forEach(g => { if(g.skillId && !user.skill_tree[g.skillId]) issues.push(`Major Goal "${g.title}" links to missing skill ID: ${g.skillId}`); });
-    return issues;
-  };
-
-  const handleInduceAnomaly = () => {
-    const randomItem = storeItems[Math.floor(Math.random() * storeItems.length)];
-    if (!randomItem) return;
-    setUser(prev => ({ ...prev, inventory: [...prev.inventory, { itemId: randomItem.id, quantity: -1 }] }));
-    setSystemMessages(prev => [{ id: `anomaly-${Date.now()}`, text: 'Anomaly induced: Negative item quantity.', timestamp: 'Just now', type: 'warning'}, ...prev]);
-  };
-  // --- END: HANDLERS FOR TESTING PANEL ---
-
-  const activeMajorGoals = majorGoals.filter(goal => {
-      if (goal.skillId) {
-          const skill = user.skill_tree[goal.skillId];
-          if (skill && !skill.isActive) {
-              return false;
-          }
-      }
-      return true;
-  });
+  const renderDashboard = () => (
+    <Dashboard
+      user={user}
+      quests={quests}
+      activeArc={user.activeArc}
+      majorGoals={majorGoals}
+      onCompleteQuest={handleCompleteQuest}
+      onGenerateQuests={handleGenerateQuests}
+      isLoading={isLoadingQuests}
+      error={error}
+      onOpenLootbox={handleOpenLootbox}
+      isLootboxClaimed={lastLootboxClaim === todayStr}
+      onAddQuestClick={() => setIsAddQuestModalOpen(true)}
+      onAddMajorGoal={() => setIsMajorGoalModalOpen(true)}
+      onBulkAddMajorGoal={() => setIsBulkGoalModalOpen(true)}
+      onEditMajorGoal={goal => {
+        setEditingMajorGoal(goal);
+        setIsMajorGoalModalOpen(true);
+      }}
+      onCompleteMajorGoal={handleCompleteMajorGoal}
+      onSyllabusBreakdown={handleBreakdownSyllabus}
+      currentDate={currentDate}
+      onQuickLog={handleQuickLog}
+      onCompletePenalty={handleCompletePenaltyQuest}
+      todaysWorkouts={todaysWorkouts}
+      completedWorkoutExerciseIds={completedWorkoutIdsToday}
+      onToggleWorkoutExercise={handleToggleWorkoutExercise}
+      onSaveScheduledWorkout={handleSaveScheduledWorkout}
+    />
+  );
 
   const renderView = () => {
-    switch(view) {
-      case 'dashboard': return <Dashboard user={user} quests={quests} activeArc={user.activeArc} majorGoals={activeMajorGoals} onCompleteQuest={handleCompleteQuest} onGenerateQuests={handleGenerateQuests} isLoading={isLoadingQuests} error={error} onOpenLootbox={handleOpenLootbox} isLootboxClaimed={lastLootboxClaim === getCurrentDate().toISOString().split('T')[0]} onAddQuestClick={() => setIsAddQuestModalOpen(true)} onAddMajorGoal={() => setIsMajorGoalModalOpen(true)} onBulkAddMajorGoal={() => setIsBulkGoalModalOpen(true)} onEditMajorGoal={(goal) => { setEditingMajorGoal(goal); setIsMajorGoalModalOpen(true); }} onCompleteMajorGoal={handleCompleteMajorGoal} onSyllabusBreakdown={handleBreakdownSyllabus} currentDate={getCurrentDate()} />;
-      case 'skill_tree': return <SkillTree user={user} onUpdateTopicDifficulty={handleUpdateTopicDifficulty} onAddSkill={() => setIsSkillModalOpen(true)} onEditSkill={(skill) => { setEditingSkill(skill); setIsSkillModalOpen(true); }} onDeleteSkill={handleDeleteSkill} onAddTopicToSkill={(skillId) => { setDefaultSkillForTopic(skillId); setIsTopicModalOpen(true); }} onEditTopic={(topic) => { setEditingTopic(topic); setIsTopicModalOpen(true); }} onDeleteTopic={handleDeleteTopic} onOpenBulkAddModal={(skill) => { setSkillForBulkAdd(skill); setIsBulkAddModalOpen(true); }} onUpdateSkillPriority={handleUpdateSkillPriority} onToggleSkillActive={handleToggleSkillActive} onGenerateRecommendations={handleGenerateRecommendations} />;
-      case 'chatbot': return <Chatbot history={chatHistory} onSendMessage={handleSendMessage} isLoading={isChatbotLoading} completedMajorGoals={user.completedMajorGoals || []} onJournalSubmit={handleJournalSubmit} />;
-      case 'inventory': return <Inventory inventory={user.inventory} storeItems={storeItems} onUseItem={handleUseItem} />;
-      case 'store': return <Store items={storeItems} onBuyItem={handleBuyItem} userCredits={user.wallet.credits} onAddItem={() => setIsStoreItemModalOpen(true)} onEditItem={(item) => { setEditingStoreItem(item); setIsStoreItemModalOpen(true); }} onDeleteItem={handleDeleteStoreItem} />;
-      case 'staking': return <Staking user={user} storeItems={storeItems} onStakeCredits={handleStakeCredits} onWithdrawCredits={handleWithdrawCredits} onStakeBuff={handleStakeBuff} />;
-      case 'system_log': return <SystemLog messages={systemMessages} />;
-      case 'analytics': return <Analytics user={user} weeklyProgress={weeklyProgress} activityLog={activityLog} currentDate={getCurrentDate()} />;
-      case 'story_log': return <StoryLog entries={storyLog} />;
-      case 'journal': return <Journal journalEntries={journalEntries} quests={quests} onCompleteQuest={handleCompleteQuest} currentDate={getCurrentDate()} />;
-      case 'timer': return <Timer activeQuest={user.activeTimedQuest || null} onStartQuest={handleStartTimedQuest} onCompleteQuest={handleCompleteTimedQuest} apiKey={apiKey} />;
-      case 'badges': return <Badges user={user} allBadges={allBadges} onAddBadge={() => setIsBadgeModalOpen(true)} onEditBadge={(badge) => { setEditingBadge(badge); setIsBadgeModalOpen(true); }} onDeleteBadge={handleDeleteBadge} />;
-      case 'system_mechanics': return <SystemMechanics />;
-      case 'more': return <Menu onNavigate={setView} />;
-      default: return <Dashboard user={user} quests={quests} activeArc={user.activeArc} majorGoals={activeMajorGoals} onCompleteQuest={handleCompleteQuest} onGenerateQuests={handleGenerateQuests} isLoading={isLoadingQuests} error={error} onOpenLootbox={handleOpenLootbox} isLootboxClaimed={lastLootboxClaim === getCurrentDate().toISOString().split('T')[0]} onAddQuestClick={() => setIsAddQuestModalOpen(true)} onAddMajorGoal={() => setIsMajorGoalModalOpen(true)} onBulkAddMajorGoal={() => setIsBulkGoalModalOpen(true)} onEditMajorGoal={(goal) => { setEditingMajorGoal(goal); setIsMajorGoalModalOpen(true); }} onCompleteMajorGoal={handleCompleteMajorGoal} onSyllabusBreakdown={handleBreakdownSyllabus} currentDate={getCurrentDate()} />;
+    switch (view) {
+      case 'dashboard':
+        return renderDashboard();
+      case 'stats':
+      case 'skill_tree':
+      case 'analytics':
+        return renderCombinedStats();
+      case 'chatbot':
+        return (
+          <Chatbot
+            history={chatHistory}
+            onSendMessage={handleSendMessage}
+            isLoading={isChatbotLoading}
+            completedMajorGoals={user.completedMajorGoals || []}
+            onJournalSubmit={handleJournalSubmit}
+          />
+        );
+      case 'inventory':
+        return <Inventory inventory={user.inventory} storeItems={storeItems} onUseItem={handleUseItem} />;
+      case 'store':
+        return (
+          <Store
+            items={storeItems}
+            onBuyItem={handleBuyItem}
+            userCredits={user.wallet.credits}
+            onAddItem={() => setIsStoreItemModalOpen(true)}
+            onEditItem={item => {
+              setEditingStoreItem(item);
+              setIsStoreItemModalOpen(true);
+            }}
+            onDeleteItem={handleDeleteStoreItem}
+          />
+        );
+      case 'staking':
+        return (
+          <Staking
+            user={user}
+            storeItems={storeItems}
+            onStakeCredits={handleStakeCredits}
+            onWithdrawCredits={handleWithdrawCredits}
+            onStakeBuff={handleStakeBuff}
+          />
+        );
+      case 'system_log':
+        return <SystemLog messages={systemMessages} />;
+      case 'story_log':
+        return <StoryLog entries={storyLog} />;
+      case 'journal':
+        return <Journal journalEntries={journalEntries} quests={quests} onCompleteQuest={handleCompleteQuest} currentDate={currentDate} />;
+      case 'timer':
+        return <Timer activeQuest={user.activeTimedQuest || null} onStartQuest={handleStartTimedQuest} onCompleteQuest={handleCompleteTimedQuest} apiKey={apiKey} />;
+      case 'badges':
+        return (
+          <Badges
+            user={user}
+            allBadges={allBadges}
+            onAddBadge={() => setIsBadgeModalOpen(true)}
+            onEditBadge={badge => {
+              setEditingBadge(badge);
+              setIsBadgeModalOpen(true);
+            }}
+            onDeleteBadge={handleDeleteBadge}
+          />
+        );
+      case 'system_mechanics':
+        return <SystemMechanics />;
+      case 'more':
+        return <Menu onNavigate={setView} />;
+      default:
+        return renderDashboard();
     }
   };
 
   const pageVariants = {
-    initial: { opacity: 0, y: 10, scale: 0.98 },
-    animate: { opacity: 1, y: 0, scale: 1, transition: { duration: 0.4, ease: [0.25, 0.1, 0.25, 1] } },
-    exit: { opacity: 0, y: -10, scale: 0.98, transition: { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] } }
+    initial: { opacity: 0, y: 8 },
+    animate: { opacity: 1, y: 0, transition: { duration: 0.25 } },
+    exit: { opacity: 0, y: -8, transition: { duration: 0.15 } },
   };
-  
-  const navItems: { view: View, label: string, icon: React.ElementType }[] = [
-      { view: 'dashboard', label: 'Quests', icon: LayoutDashboard },
-      { view: 'skill_tree', label: 'Skills', icon: TreeDeciduous },
-      { view: 'system_mechanics', label: 'System', icon: Dna },
-      { view: 'inventory', label: 'Inventory', icon: Package },
-      { view: 'more', label: 'More', icon: MoreHorizontal },
+
+  const navItems: { view: View; label: string; icon: React.ElementType }[] = [
+    { view: 'dashboard', label: 'Quests', icon: LayoutDashboard },
+    { view: 'stats', label: 'Stats', icon: BarChart3 },
+    { view: 'inventory', label: 'Inventory', icon: Package },
+    { view: 'chatbot', label: 'System', icon: BotMessageSquare },
+    { view: 'more', label: 'More', icon: MoreHorizontal },
   ];
-  
+
   if (isApiKeyModalOpen) {
     return <EnterApiKeyModal onSave={handleSaveApiKey} />;
   }
@@ -1752,77 +1938,245 @@ const handleUpdateTopicDifficulty = useCallback((topicId: string, newDifficulty:
   }
 
   return (
-    <div className="flex flex-col md:flex-row h-full w-full bg-background overflow-hidden relative">
-      {/* Desktop Sidebar (hidden on mobile) */}
-      <aside className="hidden md:flex flex-col w-64 md:w-24 lg:w-64 bg-primary/80 backdrop-blur-3xl border-r border-white/5 shadow-[8px_0_32px_rgba(0,0,0,0.3)] z-50 shrink-0">
-        <div className="p-4 md:p-2 lg:p-4 border-b border-white/5 flex items-center justify-center lg:justify-start gap-3">
-             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-accent-primary to-accent-tertiary flex items-center justify-center shadow-glow-primary shrink-0">
-                 <Dna className="w-6 h-6 text-white" />
-             </div>
-             <span className="font-black text-xl tracking-tight text-white hidden lg:block">Level-Up</span>
+    <div className="flex flex-col md:flex-row h-full w-full bg-background overflow-hidden relative font-sans">
+      <aside className="hidden md:flex flex-col w-24 lg:w-64 bg-primary/80 backdrop-blur-3xl border-r border-white/5 z-50 shrink-0">
+        <div className="p-4 border-b border-white/5 flex items-center justify-center lg:justify-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-accent-primary to-accent-tertiary flex items-center justify-center shrink-0">
+            <Dna className="w-6 h-6 text-white" />
+          </div>
+          <span className="font-display font-bold text-xl tracking-wide text-white hidden lg:block uppercase">
+            System
+          </span>
         </div>
         <nav className="flex-1 overflow-y-auto py-6 px-3 space-y-2">
-           {navItems.map(item => (
-             <button key={item.view} onClick={() => setView(item.view)} className={`flex items-center w-full px-3 py-3 rounded-xl transition-all duration-500 group ${view === item.view ? 'bg-white/[0.03] text-white relative border border-white/10' : 'text-text-secondary hover:text-white'}`}>
-                {view === item.view && <div className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-6 bg-accent-primary rounded-r-full shadow-glow-primary"></div>}
-                <item.icon size={20} className={`shrink-0 md:mx-auto lg:mx-0 ${view === item.view ? 'text-accent-primary' : 'opacity-60 group-hover:opacity-100'}`} />
-                <span className={`ml-4 font-black tracking-[0.1em] text-[11px] uppercase hidden lg:block ${view === item.view ? 'text-white' : 'text-text-muted'}`}>{item.label}</span>
+          {navItems.map(item => (
+            <button
+              key={item.view}
+              onClick={() => setView(item.view)}
+              className={`flex items-center w-full px-3 py-3 rounded-xl transition-all ${
+                view === item.view || (item.view === 'stats' && (view === 'skill_tree' || view === 'analytics'))
+                  ? 'bg-white/[0.06] text-white border border-white/10'
+                  : 'text-text-secondary hover:text-white'
+              }`}
+            >
+              <item.icon size={20} className="shrink-0 md:mx-auto lg:mx-0" />
+              <span className="ml-4 font-display font-semibold tracking-wider text-sm uppercase hidden lg:block">
+                {item.label}
+              </span>
             </button>
           ))}
         </nav>
       </aside>
 
-      {/* Main Content Area */}
       <div className="flex flex-col flex-1 h-full min-w-0">
-          <main className="flex-grow overflow-y-auto custom-scrollbar relative flex flex-col">
-            <Header user={user} userPicture={userPicture} onSettingsClick={() => setIsSettingsOpen(true)} syncStatus={syncStatus} />
-            <div className="flex-1 w-full relative">
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={view}
-                  variants={pageVariants}
-                  initial="initial"
-                  animate="animate"
-                  exit="exit"
-                  className="w-full h-full pt-4 sm:pt-6 lg:pt-8 px-4 sm:px-6 lg:px-8 pb-32"
-                >
-                  {renderView()}
-                </motion.div>
-              </AnimatePresence>
-            </div>
-          </main>
+        <main className="flex-grow overflow-y-auto custom-scrollbar relative flex flex-col">
+          <Header
+            user={user}
+            userPicture={userPicture}
+            onSettingsClick={() => setIsSettingsOpen(true)}
+            syncStatus={syncStatus}
+          />
+          <div className="flex-1 w-full relative">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={view}
+                variants={pageVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="w-full h-full pt-4 px-4 sm:px-6 lg:px-8 pb-28"
+              >
+                {renderView()}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </main>
       </div>
 
-      {/* Mobile Bottom Navigation (hidden on desktop) */}
-      <footer className="md:hidden fixed bottom-0 left-0 right-0 bg-primary/95 backdrop-blur-3xl border-t border-white/5 p-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] z-50 shadow-[0_-8px_32px_rgba(0,0,0,0.4)]">
-        <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-white/10 to-transparent"></div>
-        <nav className="max-w-7xl mx-auto flex justify-around relative z-10">
-          {navItems.map(item => (
-             <button key={item.view} onClick={() => setView(item.view)} className={`flex flex-col items-center justify-center w-full py-1.5 px-1 transition-all duration-300 ${view === item.view ? 'text-accent-primary' : 'text-text-secondary opacity-60 hover:opacity-100'}`}>
-                <div className={`p-1.5 rounded-xl transition-all duration-300 ${view === item.view ? 'bg-accent-primary/15 shadow-[0_0_12px_rgba(59,130,246,0.15)]' : ''}`}>
-                    <item.icon size={22} className={`transition-transform duration-300 ${view === item.view ? 'scale-110 drop-shadow-[0_0_8px_rgba(59,130,246,0.4)]' : ''}`} />
+      <footer className="md:hidden fixed bottom-0 left-0 right-0 bg-primary/95 backdrop-blur-3xl border-t border-white/5 p-1.5 pb-[calc(0.4rem+env(safe-area-inset-bottom))] z-50">
+        <nav className="max-w-7xl mx-auto flex justify-around">
+          {navItems.map(item => {
+            const isActive = view === item.view || (item.view === 'stats' && (view === 'skill_tree' || view === 'analytics'));
+            return (
+              <button
+                key={item.view}
+                onClick={() => setView(item.view)}
+                className={`flex flex-col items-center justify-center w-full py-1 px-1 transition-all ${
+                  isActive ? 'text-accent-primary' : 'text-text-secondary opacity-65 hover:opacity-100'
+                }`}
+              >
+                <div className={`p-1 rounded-xl ${isActive ? 'bg-accent-primary/15' : ''}`}>
+                  <item.icon size={20} />
                 </div>
-                <span className={`text-[8px] mt-0.5 font-black tracking-[0.12em] uppercase transition-all duration-300 ${view === item.view ? 'opacity-100 text-accent-primary' : 'opacity-50'}`}>{item.label}</span>
-            </button>
-          ))}
+                <span className="font-display text-[10px] mt-0.5 font-semibold tracking-wider uppercase">
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
         </nav>
       </footer>
 
-      {isSettingsOpen && <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} integrations={integrations} onIntegrationToggle={handleIntegrationToggle} allArcs={allArcs} activeArcId={activeArcId} onSetActiveArc={handleSetActiveArc} onDeleteArc={handleDeleteArc} onOpenArcModal={() => setIsArcModalOpen(true)} userState={user.state} onUpdateUserState={handleUpdateUserState} onDownloadBackup={handleDownloadBackup} onUploadBackup={handleUploadBackup} onResetData={handleResetData} userName={user.name} userPicture={userPicture} onProfilePictureChange={handleProfilePictureChange} apiKey={apiKey} onSaveApiKey={handleSaveApiKey} />}
-      {isAddQuestModalOpen && <AddQuestModal isOpen={isAddQuestModalOpen} onClose={() => setIsAddQuestModalOpen(false)} onAddQuest={handleAddPersonalQuest} apiKey={apiKey} />}
-      {isSkillModalOpen && <AddEditSkillModal isOpen={isSkillModalOpen} onClose={() => { setIsSkillModalOpen(false); setEditingSkill(null); }} onSave={handleSaveSkill} skillToEdit={editingSkill} apiKey={apiKey} />}
-      {isTopicModalOpen && <AddEditTopicModal isOpen={isTopicModalOpen} onClose={() => { setIsTopicModalOpen(false); setEditingTopic(null); setDefaultSkillForTopic(undefined); }} onSave={handleSaveTopic} topicToEdit={editingTopic} skills={Object.values(user.skill_tree)} defaultSkillId={defaultSkillForTopic} apiKey={apiKey} />}
-      {isBulkAddModalOpen && <AddBulkTopicsModal isOpen={isBulkAddModalOpen} onClose={() => { setIsBulkAddModalOpen(false); setSkillForBulkAdd(null); }} skill={skillForBulkAdd} onSaveTopics={handleSaveBulkTopics} onGenerateTopics={(skill) => generateKnowledgeTopics(apiKey, skill)} />}
-      {isMajorGoalModalOpen && <AddEditMajorGoalModal isOpen={isMajorGoalModalOpen} onClose={() => { setIsMajorGoalModalOpen(false); setEditingMajorGoal(null); }} onSave={handleSaveMajorGoal} goalToEdit={editingMajorGoal} skills={Object.values(user.skill_tree)} apiKey={apiKey} />}
-      {isBulkGoalModalOpen && <BulkAddMajorGoalsModal isOpen={isBulkGoalModalOpen} onClose={() => setIsBulkGoalModalOpen(false)} onSave={handleSaveBulkMajorGoals} user={user} xpForNextSixLevels={calculateXpForNextNLevels(user.level_overall, 6)} apiKey={apiKey} />}
-      {isBreakdownModalOpen && <SyllabusBreakdownModal isOpen={isBreakdownModalOpen} onClose={() => setIsBreakdownModalOpen(false)} goal={goalForBreakdown} isLoading={isGeneratingTopics} generatedTopics={generatedTopics} onConfirm={(selected) => handleSaveBulkTopics(goalForBreakdown!.skillId!, selected)} />}
-      {isArcModalOpen && <AddEditArcModal isOpen={isArcModalOpen} onClose={() => setIsArcModalOpen(false)} onSave={handleSaveArc} apiKey={apiKey} />}
-      {isBadgeModalOpen && <AddEditBadgeModal isOpen={isBadgeModalOpen} onClose={() => setIsBadgeModalOpen(false)} onSave={handleSaveBadge} badgeToEdit={editingBadge} onGenerateBadge={(prompt) => generateBadge(apiKey, prompt)} />}
-      {isStoreItemModalOpen && <AddStoreItemModal isOpen={isStoreItemModalOpen} onClose={() => setIsStoreItemModalOpen(false)} onSave={handleSaveStoreItem} itemToEdit={editingStoreItem} user={user} apiKey={apiKey} />}
-      {isRecommendationsModalOpen && <RecommendationsModal isOpen={isRecommendationsModalOpen} onClose={() => setIsRecommendationsModalOpen(false)} recommendations={aiRecommendations} onSave={handleSaveRecommendations} isLoading={isGeneratingRecommendations} userSkills={user.skill_tree} />}
+      {isSettingsOpen && (
+        <SettingsModal
+          isOpen={isSettingsOpen}
+          onClose={() => setIsSettingsOpen(false)}
+          integrations={integrations}
+          onIntegrationToggle={handleIntegrationToggle}
+          allArcs={allArcs}
+          activeArcId={activeArcId}
+          onSetActiveArc={handleSetActiveArc}
+          onDeleteArc={handleDeleteArc}
+          onOpenArcModal={() => {
+            setEditingArc(null);
+            setIsArcModalOpen(true);
+          }}
+          onEditArc={arc => {
+            setEditingArc(arc);
+            setIsArcModalOpen(true);
+          }}
+          userState={user.state}
+          onUpdateUserState={handleUpdateUserState}
+          onDownloadBackup={handleDownloadBackup}
+          onUploadBackup={handleUploadBackup}
+          onResetData={handleResetData}
+          userName={user.name}
+          userPicture={userPicture}
+          onProfilePictureChange={handleProfilePictureChange}
+          apiKey={apiKey}
+          onSaveApiKey={handleSaveApiKey}
+        />
+      )}
+      {isAddQuestModalOpen && (
+        <AddQuestModal isOpen={isAddQuestModalOpen} onClose={() => setIsAddQuestModalOpen(false)} onAddQuest={handleAddPersonalQuest} apiKey={apiKey} />
+      )}
+      {isSkillModalOpen && (
+        <AddEditSkillModal
+          isOpen={isSkillModalOpen}
+          onClose={() => {
+            setIsSkillModalOpen(false);
+            setEditingSkill(null);
+          }}
+          onSave={handleSaveSkill}
+          skillToEdit={editingSkill}
+          apiKey={apiKey}
+        />
+      )}
+      {isTopicModalOpen && (
+        <AddEditTopicModal
+          isOpen={isTopicModalOpen}
+          onClose={() => {
+            setIsTopicModalOpen(false);
+            setEditingTopic(null);
+            setDefaultSkillForTopic(undefined);
+          }}
+          onSave={handleSaveTopic}
+          topicToEdit={editingTopic}
+          skills={Object.values(user.skill_tree)}
+          defaultSkillId={defaultSkillForTopic}
+          apiKey={apiKey}
+        />
+      )}
+      {isBulkAddModalOpen && (
+        <AddBulkTopicsModal
+          isOpen={isBulkAddModalOpen}
+          onClose={() => {
+            setIsBulkAddModalOpen(false);
+            setSkillForBulkAdd(null);
+          }}
+          skill={skillForBulkAdd}
+          onSaveTopics={handleSaveBulkTopics}
+          onGenerateTopics={skill => generateKnowledgeTopics(apiKey, skill)}
+        />
+      )}
+      {isMajorGoalModalOpen && (
+        <AddEditMajorGoalModal
+          isOpen={isMajorGoalModalOpen}
+          onClose={() => {
+            setIsMajorGoalModalOpen(false);
+            setEditingMajorGoal(null);
+          }}
+          onSave={handleSaveMajorGoal}
+          goalToEdit={editingMajorGoal}
+          skills={Object.values(user.skill_tree)}
+          apiKey={apiKey}
+        />
+      )}
+      {isBulkGoalModalOpen && (
+        <BulkAddMajorGoalsModal
+          isOpen={isBulkGoalModalOpen}
+          onClose={() => setIsBulkGoalModalOpen(false)}
+          onSave={handleSaveBulkMajorGoals}
+          user={user}
+          xpForNextSixLevels={calculateXpForNextNLevels(user.level_overall, 6)}
+          apiKey={apiKey}
+        />
+      )}
+      {isBreakdownModalOpen && (
+        <SyllabusBreakdownModal
+          isOpen={isBreakdownModalOpen}
+          onClose={() => setIsBreakdownModalOpen(false)}
+          goal={goalForBreakdown}
+          isLoading={isGeneratingTopics}
+          generatedTopics={generatedTopics}
+          onConfirm={selected => handleSaveBulkTopics(goalForBreakdown!.skillId!, selected)}
+        />
+      )}
+      {isArcModalOpen && (
+        <AddEditArcModal
+          isOpen={isArcModalOpen}
+          onClose={() => {
+            setIsArcModalOpen(false);
+            setEditingArc(null);
+          }}
+          onSave={handleSaveArc}
+          arcToEdit={editingArc}
+          apiKey={apiKey}
+        />
+      )}
+      {isBadgeModalOpen && (
+        <AddEditBadgeModal
+          isOpen={isBadgeModalOpen}
+          onClose={() => {
+            setIsBadgeModalOpen(false);
+            setEditingBadge(null);
+          }}
+          onSave={handleSaveBadge}
+          badgeToEdit={editingBadge}
+          onGenerateBadge={prompt => generateBadge(apiKey, prompt)}
+        />
+      )}
+      {isStoreItemModalOpen && (
+        <AddStoreItemModal
+          isOpen={isStoreItemModalOpen}
+          onClose={() => {
+            setIsStoreItemModalOpen(false);
+            setEditingStoreItem(null);
+          }}
+          onSave={handleSaveStoreItem}
+          itemToEdit={editingStoreItem}
+          user={user}
+          apiKey={apiKey}
+        />
+      )}
+      {isRecommendationsModalOpen && (
+        <RecommendationsModal
+          isOpen={isRecommendationsModalOpen}
+          onClose={() => setIsRecommendationsModalOpen(false)}
+          recommendations={aiRecommendations}
+          onSave={handleSaveRecommendations}
+          isLoading={isGeneratingRecommendations}
+          userSkills={user.skill_tree}
+        />
+      )}
 
-      {levelUpData && <LevelUpAnimation level={levelUpData.level} rank={levelUpData.rank} onClose={() => setLevelUpData(null)} />}
-      <RewardToast notifications={rewardNotifications} onRemove={(id) => setRewardNotifications(prev => prev.filter(n => n.id !== id))} />
+      {levelUpData && (
+        <LevelUpAnimation level={levelUpData.level} rank={levelUpData.rank} onClose={() => setLevelUpData(null)} />
+      )}
+      <RewardToast
+        notifications={rewardNotifications}
+        onRemove={id => setRewardNotifications(prev => prev.filter(n => n.id !== id))}
+      />
     </div>
   );
 };
