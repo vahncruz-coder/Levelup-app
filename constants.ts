@@ -1,223 +1,251 @@
-import React from 'react';
-import {
-  User,
-  Skill,
-  Realm,
-  Quest,
-  Difficulty,
-  QuestStatus,
-  StoryLogEntry,
-  Integration,
-  Arc,
-  KnowledgeTopic,
-  TopicDifficulty,
-  SystemMessage,
-  StoreItem,
-  Badge,
-  WeeklyProgress,
-  ActivityData,
-  MajorGoal,
-  JournalEntry,
-} from './types';
-import {
-  Award,
-  Star,
-  Crown,
-  Swords,
-  Target,
-  BrainCircuit,
-  Heart,
-  Zap,
-  Sparkles,
-  Coins,
-  ShieldCheck,
-  TrendingUp,
-  ClipboardList,
-  BookMarked,
-  Shield,
-  RefreshCw,
-  ChevronsUp,
-  Gift,
-  FlaskConical,
-  Milestone,
-  BookOpen,
-  Repeat,
-  BookText,
-  Timer,
-} from 'lucide-react';
-
-export const ICON_MAP: { [key: string]: React.ElementType } = {
-  Award,
-  Star,
-  Crown,
-  Swords,
-  Target,
-  BrainCircuit,
-  Heart,
-  Zap,
-  Sparkles,
-  Coins,
-  ShieldCheck,
-  TrendingUp,
-  ClipboardList,
-  BookMarked,
-  Shield,
-  RefreshCw,
-  ChevronsUp,
-  Gift,
-  FlaskConical,
-  Milestone,
-  BookOpen,
-  Repeat,
-  BookText,
-  Timer,
+    shortTermGoals:
+      'Lock in daily push-ups, squats, leg lifts, stretching, 2-mile run, supplements, clean whole-food diet, and consistent sleep.',
+    emergencyGoals: 'Keep the baseline streak alive on busy days. Use Fatigue Protocol (60% volume) rather than skipping.',
+    sideQuests: 'Scheduled gym strength blocks (Mon/Wed/Fri) and bodyweight tracking.',
+  },
 };
 
-export const TOPIC_XP_MAP: { [key in TopicDifficulty]: number } = {
-  [TopicDifficulty.Easy]: 25,
-  [TopicDifficulty.Medium]: 50,
-  [TopicDifficulty.Hard]: 100,
-  [TopicDifficulty.SuperHard]: 200,
-};
-
-const skillXpThresholdCache = new Map<string, number>();
-export const getXpThresholdForSkillLevel = (level: number, xpScale: number = 1.0): number => {
-  const cacheKey = `${level}-${xpScale}`;
-  if (skillXpThresholdCache.has(cacheKey)) {
-    return skillXpThresholdCache.get(cacheKey)!;
-  }
-  if (level <= 1) return Math.floor(100 * xpScale);
-
-  const threshold = Math.floor(getXpThresholdForSkillLevel(level - 1, xpScale) * 1.2);
-  skillXpThresholdCache.set(cacheKey, threshold);
-  return threshold;
-};
-
-export const getTotalXpForSkill = (skill: Skill): number => {
-  let total = 0;
-  for (let i = 1; i < skill.level; i++) {
-    total += getXpThresholdForSkillLevel(i, skill.xpScale);
-  }
-  total += skill.xp;
-  return total;
-};
-
-export const SKILL_DEFINITIONS: Omit<Skill, 'level' | 'xp' | 'xpToNextLevel'>[] = [
-  { id: 'calisthenics_base', name: 'Calisthenics Foundation', realm: Realm.Strength, priority: 5, isActive: true, xpScale: 1.0 },
-  { id: 'relative_strength', name: 'Relative Strength', realm: Realm.Strength, priority: 4, isActive: true, xpScale: 1.2 },
-  { id: 'aerobic_engine', name: 'Aerobic Engine & VO2', realm: Realm.Agility, priority: 5, isActive: true, xpScale: 1.0 },
-  { id: 'joint_mobility', name: 'Mobility & Elasticity', realm: Realm.Agility, priority: 4, isActive: true, xpScale: 1.0 },
-  { id: 'longevity_nutrition', name: 'Longevity Nutrition', realm: Realm.Constitution, priority: 5, isActive: true, xpScale: 1.0 },
-  { id: 'sleep_recovery', name: 'Sleep & Recovery', realm: Realm.Constitution, priority: 5, isActive: true, xpScale: 1.1 },
-  { id: 'supplement_protocol', name: 'Supplement Adherence', realm: Realm.Constitution, priority: 4, isActive: true, xpScale: 1.0 },
-  { id: 'stress_resilience', name: 'Stress & Cold Resilience', realm: Realm.Mind, priority: 4, isActive: true, xpScale: 1.1 },
-  { id: 'mental_clarity', name: 'Focus & Impulse Control', realm: Realm.Mind, priority: 4, isActive: true, xpScale: 1.1 },
+export const INITIAL_QUESTS: Quest[] = [
+  {
+    id: 'daily-pushups',
+    title: '60 Push-Ups',
+    description: '',
+    realm: Realm.Strength,
+    knowledgeTopics: ['str_1'],
+    xp_reward: 15,
+    credit_reward: 5,
+    difficulty: Difficulty.Easy,
+    duration_est_min: 0,
+    status: QuestStatus.Pending,
+    isDailyBaseline: true,
+    penalty: { type: 'xp', amount: 8 },
+    source: 'ai_system',
+  },
+  {
+    id: 'daily-squats',
+    title: '60 Squats',
+    description: '',
+    realm: Realm.Strength,
+    knowledgeTopics: ['str_1'],
+    xp_reward: 15,
+    credit_reward: 5,
+    difficulty: Difficulty.Easy,
+    duration_est_min: 0,
+    status: QuestStatus.Pending,
+    isDailyBaseline: true,
+    penalty: { type: 'xp', amount: 8 },
+    source: 'ai_system',
+  },
+  {
+    id: 'daily-leglifts',
+    title: '30 Leg Lifts',
+    description: '',
+    realm: Realm.Strength,
+    knowledgeTopics: ['str_2'],
+    xp_reward: 12,
+    credit_reward: 4,
+    difficulty: Difficulty.Easy,
+    duration_est_min: 0,
+    status: QuestStatus.Pending,
+    isDailyBaseline: true,
+    penalty: { type: 'xp', amount: 8 },
+    source: 'ai_system',
+  },
+  {
+    id: 'daily-stretch',
+    title: '15m Stretching',
+    description: '',
+    realm: Realm.Agility,
+    knowledgeTopics: ['agi_2'],
+    xp_reward: 12,
+    credit_reward: 4,
+    difficulty: Difficulty.Easy,
+    duration_est_min: 0,
+    status: QuestStatus.Pending,
+    isDailyBaseline: true,
+    penalty: { type: 'xp', amount: 8 },
+    source: 'ai_system',
+  },
+  {
+    id: 'daily-run',
+    title: '2-Mile Run',
+    description: '',
+    realm: Realm.Agility,
+    knowledgeTopics: ['agi_1'],
+    xp_reward: 25,
+    credit_reward: 8,
+    difficulty: Difficulty.Medium,
+    duration_est_min: 0,
+    status: QuestStatus.Pending,
+    isDailyBaseline: true,
+    penalty: { type: 'xp', amount: 8 },
+    source: 'ai_system',
+  },
 ];
 
-const initialSkillTree: { [skill_id: string]: Skill } = {};
-SKILL_DEFINITIONS.forEach(skillDef => {
-  initialSkillTree[skillDef.id] = {
-    ...skillDef,
-    level: 1,
-    xp: 0,
-    xpToNextLevel: getXpThresholdForSkillLevel(1, skillDef.xpScale),
-  };
-});
-
-const INITIAL_KNOWLEDGE_BASE: { [topic_id: string]: KnowledgeTopic } = {
-  'str_1': { id: 'str_1', name: 'Strict Push-Up & Squat Mechanics', skillId: 'calisthenics_base', difficulty: TopicDifficulty.Easy },
-  'str_2': { id: 'str_2', name: 'Core & Leg Lift Control', skillId: 'relative_strength', difficulty: TopicDifficulty.Easy },
-  'agi_1': { id: 'agi_1', name: '2-Mile Steady Aerobic Pace', skillId: 'aerobic_engine', difficulty: TopicDifficulty.Easy },
-  'agi_2': { id: 'agi_2', name: 'Daily Hip, Thoracic & Ankle Mobility', skillId: 'joint_mobility', difficulty: TopicDifficulty.Easy },
-  'con_1': { id: 'con_1', name: 'Whole-Food Longevity Staples', skillId: 'longevity_nutrition', difficulty: TopicDifficulty.Easy },
-  'con_2': { id: 'con_2', name: 'Consistent Sleep Window & Wind-Down', skillId: 'sleep_recovery', difficulty: TopicDifficulty.Easy },
-  'con_3': { id: 'con_3', name: 'Daily Supplement Consistency', skillId: 'supplement_protocol', difficulty: TopicDifficulty.Easy },
-  'mnd_1': { id: 'mnd_1', name: 'Cold Exposure & Calm Under Pressure', skillId: 'stress_resilience', difficulty: TopicDifficulty.Easy },
-  'mnd_2': { id: 'mnd_2', name: 'Evening Screen Boundaries', skillId: 'mental_clarity', difficulty: TopicDifficulty.Easy },
-};
-
-export const LONGEVITY_ARC: Arc = {
-  id: 'longevity_arc_core',
-  title: 'Biological Optimization Protocol',
-  description: 'Prioritize long-term healthspan, sleep consistency, daily calisthenics, and sustainable habits around family life.',
-  type: 'Longevity',
-  effects: ['Constitution passive spillover active', 'High-leverage calisthenics dailies', 'Zero burnout over multi-hour sessions'],
-};
-
-export const RESILIENCE_ARC: Arc = {
-  id: 'resilience_arc_sprint',
-  title: 'Aerobic & Discipline Sprint',
-  description: 'Sharpen aerobic endurance, mobility, and cold/impulse discipline with minimal schedule friction.',
-  type: 'Fitness',
-  effects: ['Consistent 2-mile run & mobility focus', 'Penalty zone enforcement active', 'Steady family-compatible pacing'],
-};
-
-export const ALL_ARCS: Arc[] = [LONGEVITY_ARC, RESILIENCE_ARC];
-
-const todayIsoDate = new Date().toISOString().split('T')[0];
-
-export const INITIAL_USER: User = {
-  name: 'Shane',
-  level_overall: 1,
-  xp_total: 0,
-  xpToNextLevel: 130,
-  stats: {
-    [Realm.Strength]: 10,
-    [Realm.Agility]: 10,
-    [Realm.Constitution]: 12,
-    [Realm.Mind]: 10,
-  },
-  wallet: {
-    credits: 100,
-    gems: 5,
-  },
-  skill_tree: initialSkillTree,
-  knowledgeBase: INITIAL_KNOWLEDGE_BASE,
-  streaks: {
-    daily_streak: 0,
-    lastQuestCompletionDate: null,
-    dailies: { current: 0, best: 0, lastCompletedDate: null, history: [] },
-    workouts: { current: 0, best: 0, lastCompletedDate: null, history: [] },
-    system: { current: 0, best: 0, lastCompletedDate: null, history: [] },
-  },
-  dailyBaseline: {
-    pushups: 60,
-    squats: 60,
-    legLifts: 30,
-    stretchMinutes: 15,
-    runMiles: 2,
-    bonusQuestCount: 2,
-  },
-  modes: {
-    vacationPaused: false,
-    vacationUntil: null,
-    fatigueProtocol: false,
-    quietMode: false,
-    freeWeightsEnabled: false,
-  },
-  quickLog: {
+export const INITIAL_STORY_LOG: StoryLogEntry[] = [
+  {
+    id: 'story-init',
     date: todayIsoDate,
-    supplements: null,
-    diet: null,
-    sleep: null,
+    title: 'System Initialized',
+    narrative: 'Biological Optimization Protocol online. Baseline dailies locked across Strength, Agility, Constitution, and Mind.',
   },
-  activePenalty: null,
-  scheduledWorkouts: [],
-  completedWorkoutExerciseIdsByDate: {},
-  bodyweightLog: [],
-  activeArc: LONGEVITY_ARC,
-  inventory: [],
-  activeBuffs: [],
-  questsCompleted: 0,
-  bossQuestsCompleted: 0,
-  unlockedBadges: [],
-  staked_credits: 0,
-  stakedBuffs: {},
-  lastWeeklyBossDate: null,
-  completedMajorGoals: [],
-  activeTimedQuest: null,
-  state: {
-    coreMission:
-      'Maximize healthspan, longevity, strength, aerobic capacity, sleep quality, and mental resilience with high-leverage daily habits that fit family life.',
-    longTermGoals: 'Maintain high cardiovascular fitness, durable joints, clean biomarkers, and calm emotional baseline for decades.',
-    shortTermGoals: 'Lock in daily push-ups, squats, leg lifts, stretching, 2-mile run, supplements, clean
+];
+
+export const INITIAL_INTEGRATIONS: Integration[] = [
+  {
+    id: 'gcal',
+    name: 'Google Calendar',
+    connected: false,
+    description: 'Sync upcoming schedule blocks for context-aware quest pacing.',
+  },
+  {
+    id: 'github',
+    name: 'GitHub Activity',
+    connected: false,
+    description: 'Optional activity feed integration.',
+  },
+];
+
+export const INITIAL_SYSTEM_MESSAGES: SystemMessage[] = [
+  {
+    id: 'sys-init-1',
+    text: 'System online. Daily baseline quests calibrated.',
+    timestamp: 'Now',
+    type: 'system',
+  },
+];
+
+export const STORE_ITEMS: StoreItem[] = [
+  {
+    id: 'item-xp-boost-con',
+    name: 'Recovery Tonic (24h)',
+    description: '+25% XP on Constitution quests for 24 hours.',
+    cost: 40,
+    category: 'Buff',
+    effect: {
+      type: 'XP_BOOST',
+      value: 1.25,
+      duration: 24,
+      realms: [Realm.Constitution],
+    },
+  },
+  {
+    id: 'item-xp-boost-all',
+    name: 'Protocol Surge (24h)',
+    description: '+20% XP across all 4 stats for 24 hours.',
+    cost: 75,
+    category: 'Buff',
+    effect: {
+      type: 'XP_BOOST',
+      value: 1.2,
+      duration: 24,
+      realms: [Realm.Strength, Realm.Agility, Realm.Constitution, Realm.Mind],
+    },
+  },
+  {
+    id: 'item-streak-saver',
+    name: 'Grace Token',
+    description: 'Protects your daily streak if an emergency prevents completion.',
+    cost: 100,
+    category: 'Utility',
+    effect: {
+      type: 'STREAK_SAVER',
+      value: 1,
+    },
+  },
+  {
+    id: 'item-reward-movie',
+    name: 'Guilt-Free Downtime Block',
+    description: 'Redeem for an uninterrupted 2-hour gaming or movie session.',
+    cost: 60,
+    category: 'Reward',
+    effect: {
+      type: 'REAL_WORLD_REWARD',
+    },
+  },
+];
+
+export const BADGE_DEFINITIONS: Badge[] = [
+  {
+    id: 'first_quest',
+    name: 'First Rep',
+    description: 'Complete your first quest.',
+    icon: 'CheckCircle' in ICON_MAP ? 'CheckCircle' : 'Star',
+  },
+  {
+    id: 'ten_quests',
+    name: 'Consistent Operator',
+    description: 'Complete 10 quests.',
+    icon: 'Repeat',
+  },
+  {
+    id: 'fifty_quests',
+    name: 'Protocol Veteran',
+    description: 'Complete 50 quests.',
+    icon: 'ShieldCheck',
+  },
+  {
+    id: 'first_boss',
+    name: 'Major Milestone',
+    description: 'Complete a boss or protocol quest.',
+    icon: 'Crown',
+  },
+  {
+    id: 'level_10',
+    name: 'Level 10',
+    description: 'Reach overall Level 10.',
+    icon: 'Award',
+  },
+  {
+    id: 'level_25',
+    name: 'Level 25',
+    description: 'Reach overall Level 25.',
+    icon: 'ChevronsUp',
+  },
+  {
+    id: 'body_adept',
+    name: 'Strength Foundation',
+    description: 'Reach Level 5 in any Strength skill.',
+    icon: 'Swords',
+  },
+  {
+    id: 'spirit_adept',
+    name: 'Longevity Core',
+    description: 'Reach Level 5 in any Constitution skill.',
+    icon: 'Heart',
+  },
+  {
+    id: 'mind_adept',
+    name: 'Iron Focus',
+    description: 'Reach Level 5 in any Mind skill.',
+    icon: 'BrainCircuit',
+  },
+];
+
+export const INITIAL_WEEKLY_PROGRESS: WeeklyProgress[] = [
+  { day: 'Mon', xp: 0 },
+  { day: 'Tue', xp: 0 },
+  { day: 'Wed', xp: 0 },
+  { day: 'Thu', xp: 0 },
+  { day: 'Fri', xp: 0 },
+  { day: 'Sat', xp: 0 },
+  { day: 'Sun', xp: 0 },
+];
+
+export const INITIAL_ACTIVITY_DATA: ActivityData[] = [];
+
+export const INITIAL_MAJOR_GOALS: MajorGoal[] = [
+  {
+    id: 'goal-longevity-90',
+    title: '90-Day Baseline Consistency',
+    description: 'Maintain daily calisthenics, supplements, whole-food nutrition, and sleep boundaries for 90 days.',
+    type: 'Protocol',
+    deadline: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    xp_reward: 500,
+    credit_reward: 150,
+    skillId: 'longevity_nutrition',
+  },
+];
+
+export const INITIAL_JOURNAL_ENTRIES: JournalEntry[] = [];
