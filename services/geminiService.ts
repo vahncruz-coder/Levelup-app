@@ -81,16 +81,31 @@ export const generateDailyQuests = async (apiKey: string, user: User, contextual
  If generating a Weekly Mega Boss, it counts as one of these quests.
             Note: The user profile ONLY contains active skills and their topics. The "difficulty" on a topic represents the user's current assessment of it. 'Easy' or 'Medium' means they are still learning it.
 
-            - **MANDATORY ACTIVE ARC DAILIES:** If an ACTIVE ARC specifies exact repeating daily quests, you MUST include EVERY single one of them as separate quests with exact numeric targets every time you generate daily quests—never skip or combine them.
+            - - **MANDATORY ACTIVE ARC DAILIES (DO NOT SKIP OR SUMMARIZE):**
+  Every single time you generate daily quests, you MUST create these 5 separate quests first, keeping the exact exercise and a specific numeric target (pick an exact number inside the range, NOT the word "range"):
+  1. Title: "Daily Push-Ups" — exact number between 40 and 100 reps in both title and description (e.g., "Complete 60 push-ups today").
+  2. Title: "Daily Stretching" — specific mobility/stretching routine with exact minutes (e.g., "15 minutes of full-body stretching").
+  3. Title: "Daily Leg Lifts" — exact number between 20 and 50 reps in both title and description.
+  4. Title: "Daily Bodyweight Squats" — exact number between 40 and 100 reps in both title and description.
+  5. Title: "Daily 2-Mile Run" — exact distance of 2 miles.
+  After generating those 5 separate quests, generate 2-3 additional random similar physical/mental quests.
 
             1.  **HIERARCHY OF PRIORITIES (MOST to LEAST important):**
-                - **A) GOOGLE CALENDAR (CRITICAL INTEL):** This is the highest priority. You MUST generate quests that are direct preparation for or follow-ups to these events.
-                - **B) WEEKLY MEGA BOSS:** If instructed, this is next highest priority.
-                - **C) RECENT CHAT:** The user's recent conversation reveals their immediate focus. This context is MORE IMPORTANT than their stored goals.
-                - **D) MAJOR GOALS (Exams/Projects):** Next highest priority. Generate quests that are direct, actionable steps towards these goals by targeting specific knowledge topics from the relevant skills.
-                - **E) SHORT-TERM GOALS (From User State):** Create quests aligned with their current 1-3 month objectives.
-                - **F) LOW-DIFFICULTY TOPICS & HIGH PRIORITY SKILLS:** After addressing higher priorities, create quests specifically for topics the user has marked as 'Easy' or 'Medium' difficulty, as this indicates they are currently learning them. Prioritize topics belonging to high-priority skills (4-5).
-                - **G) LONG-TERM GOALS & CORE MISSION:** If no other priorities exist, create quests that build foundational skills for their long-term vision.
+                - **A) - **MANDATORY ACTIVE ARC DAILIES (DO NOT SKIP OR SUMMARIZE):**
+  Every single time you generate daily quests, you MUST create these 5 separate quests first, keeping the exact exercise and a specific numeric target (pick an exact number inside the range, NOT the word "range"):
+  1. Title: "Daily Push-Ups" — exact number between 40 and 100 reps in both title and description (e.g., "Complete 60 push-ups today").
+  2. Title: "Daily Stretching" — specific mobility/stretching routine with exact minutes (e.g., "15 minutes of full-body stretching").
+  3. Title: "Daily Leg Lifts" — exact number between 20 and 50 reps in both title and description.
+  4. Title: "Daily Bodyweight Squats" — exact number between 40 and 100 reps in both title and description.
+  5. Title: "Daily 2-Mile Run" — exact distance of 2 miles.
+  After generating those 5 separate quests, generate 2-3 additional random similar physical/mental quests.
+                - **B) GOOGLE CALENDAR (CRITICAL INTEL):** This is the highest priority. You MUST generate quests that are direct preparation for or follow-ups to these events.
+                - **C) WEEKLY MEGA BOSS:** If instructed, this is next highest priority.
+                - **D) RECENT CHAT:** The user's recent conversation reveals their immediate focus. This context is MORE IMPORTANT than their stored goals.
+                - **E) MAJOR GOALS (Exams/Projects):** Next highest priority. Generate quests that are direct, actionable steps towards these goals by targeting specific knowledge topics from the relevant skills.
+                - **F) SHORT-TERM GOALS (From User State):** Create quests aligned with their current 1-3 month objectives.
+                - **G) LOW-DIFFICULTY TOPICS & HIGH PRIORITY SKILLS:** After addressing higher priorities, create quests specifically for topics the user has marked as 'Easy' or 'Medium' difficulty, as this indicates they are currently learning them. Prioritize topics belonging to high-priority skills (4-5).
+                - **H) LONG-TERM GOALS & CORE MISSION:** If no other priorities exist, create quests that build foundational skills for their long-term vision.
 
             2.  **STRATEGIC QUEST DESIGN:**
                 - **Link to Topics:** Each quest MUST be linked to one or more \`topic_id\`s from the user's profile in the \`knowledgeTopics\` array. This is how the user's skills level up.
