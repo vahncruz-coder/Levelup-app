@@ -77,8 +77,11 @@ export const generateDailyQuests = async (apiKey: string, user: User, contextual
             ${weeklyBossInstructions}
 
             INSTRUCTIONS:
-            Generate 3-5 daily quests based on ALL the information provided. If generating a Weekly Mega Boss, it counts as one of these quests.
+            Generate ALL mandatory daily quests specified in the ACTIVE ARC first (each exercise as its own separate quest with exact number goals), PLUS 2-3 additional random similar quests.
+ If generating a Weekly Mega Boss, it counts as one of these quests.
             Note: The user profile ONLY contains active skills and their topics. The "difficulty" on a topic represents the user's current assessment of it. 'Easy' or 'Medium' means they are still learning it.
+
+            - **MANDATORY ACTIVE ARC DAILIES:** If an ACTIVE ARC specifies exact repeating daily quests, you MUST include EVERY single one of them as separate quests with exact numeric targets every time you generate daily quests—never skip or combine them.
 
             1.  **HIERARCHY OF PRIORITIES (MOST to LEAST important):**
                 - **A) GOOGLE CALENDAR (CRITICAL INTEL):** This is the highest priority. You MUST generate quests that are direct preparation for or follow-ups to these events.
