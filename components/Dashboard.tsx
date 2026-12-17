@@ -385,4 +385,172 @@ const Dashboard: React.FC<DashboardProps> = ({
           {/* Dailies & Bonus Quests */}
           <section className="bg-primary/65 border border-white/[0.06] rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
-              <h
+              <h2 className="font-display font-bold text-xl uppercase tracking-wider text-white">
+                Daily Quests
+              </h2>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsWorkoutModalOpen(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-xs font-mono uppercase text-text-primary transition-colors"
+                >
+                  <CalendarPlus size={14} className="text-accent-primary" />
+                  <span>Workout</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onAddQuestClick}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-xs font-mono uppercase text-text-primary transition-colors"
+                >
+                  <PlusCircle size={14} className="text-accent-primary" />
+                  <span>Add</span>
+                </button>
+                <QuestBoard onGenerateQuests={onGenerateQuests} isLoading={isLoading} />
+              </div>
+            </div>
+
+            {quests.length > 0 ? (
+              <div className="space-y-1.5">
+                {quests.map(quest => (
+                  <QuestCard
+                    key={quest.id}
+                    quest={quest}
+                    onComplete={onCompleteQuest}
+                    currentDate={currentDate}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="text-center py-8 px-4 border border-dashed border-white/10 rounded-xl">
+                <Sparkles className="w-7 h-7 text-text-muted mx-auto mb-2" />
+                <p className="text-xs font-mono text-text-secondary">No active quests. Sync dailies to populate.</p>
+              </div>
+            )}
+          </section>
+
+          {/* Scheduled Workouts Below Dailies */}
+          <section className="bg-primary/65 border border-white/[0.06] rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between border-b border-white/[0.06] pb-2">
+              <h2 className="font-display font-bold text-xl uppercase tracking-wider text-white">
+                Scheduled Workouts
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsWorkoutModalOpen(true)}
+                className="text-xs font-mono text-accent-primary hover:underline"
+              >
+                Edit / Add
+              </button>
+            </div>
+
+            {todaysWorkouts.length > 0 ? (
+              <div className="space-y-3">
+                {todaysWorkouts.map(wk => (
+                  <div
+                    key={wk.id}
+                    className="rounded-xl bg-background/80 border border-white/[0.06] p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-display font-bold text-lg uppercase tracking-wide text-accent-primary">
+                        {wk.name}:
+                      </span>
+                      <span className="text-[11px] font-mono text-text-muted uppercase">
+                        {wk.days.join(' / ')}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {wk.exercises.map(ex => {
+                        const checked = completedWorkoutExerciseIds.includes(ex.id);
+                        return (
+                          <button
+                            key={ex.id}
+                            type="button"
+                            onClick={() => onToggleWorkoutExercise(wk.id, ex.id)}
+                            className="w-full flex items-center justify-between gap-2 text-left px-2.5 py-1.5 rounded-lg bg-primary/70 hover:bg-white/[0.04] border border-white/[0.05] transition-colors"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              {checked ? (
+                                <CheckSquare size={16} className="text-accent-green shrink-0" />
+                              ) : (
+                                <Square size={16} className="text-text-secondary shrink-0" />
+                              )}
+                              <span
+                                className={`font-mono text-xs truncate ${
+                                  checked ? 'line-through text-text-muted' : 'text-text-primary'
+                                }`}
+                              >
+                                {ex.name}
+                                {ex.prescription ? `: ${ex.prescription}` : ''}
+                              </span>
+                            </div>
+                            <span className="text-[11px] font-mono tabular-nums text-accent-secondary shrink-0">
+                              {ex.xpPending ? 'Pending XP' : `+${ex.xpReward} XP`}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs font-mono text-text-muted py-2">
+                No scheduled workout for today. Tap &ldquo;Edit / Add&rdquo; to assign workouts to days.
+              </p>
+            )}
+          </section>
+        </div>
+
+        {/* Right Column: Payload + Major Goals */}
+        <div className="w-full xl:w-[360px] shrink-0 space-y-5">
+          <div
+            onClick={!isLootboxClaimed ? onOpenLootbox : undefined}
+            className={`p-4 rounded-2xl border flex items-center justify-between gap-3 transition-all ${
+              isLootboxClaimed
+                ? 'bg-primary/20 border-white/[0.04] opacity-45 pointer-events-none'
+                : 'bg-primary/75 border-accent-secondary/25 hover:border-accent-secondary/50 cursor-pointer'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <Gift className="w-5 h-5 text-accent-secondary shrink-0" />
+              <div>
+                <div className="font-display font-bold text-base uppercase tracking-wider text-accent-secondary">
+                  Daily Payload
+                </div>
+                <div className="text-[11px] font-mono text-text-secondary">
+                  {isLootboxClaimed ? 'Claimed today' : 'Ready to claim'}
+                </div>
+              </div>
+            </div>
+            <span className="text-xs font-mono uppercase px-2.5 py-1 rounded bg-accent-secondary/15 text-accent-secondary border border-accent-secondary/30">
+              {isLootboxClaimed ? 'Done' : 'Open'}
+            </span>
+          </div>
+
+          <div className="bg-primary/65 rounded-2xl border border-white/[0.06] p-2">
+            <MajorGoals
+              goals={majorGoals}
+              onAdd={onAddMajorGoal}
+              onBulkAdd={onBulkAddMajorGoal}
+              onEdit={onEditMajorGoal}
+              onComplete={onCompleteMajorGoal}
+              onBreakdown={onSyllabusBreakdown}
+              currentDate={currentDate}
+            />
+          </div>
+        </div>
+      </div>
+
+      {isWorkoutModalOpen && (
+        <WorkoutPlannerModal
+          existingWorkouts={user.scheduledWorkouts || []}
+          onClose={() => setIsWorkoutModalOpen(false)}
+          onSave={onSaveScheduledWorkout}
+        />
+      )}
+    </div>
+  );
+};
+
+export default Dashboard;
