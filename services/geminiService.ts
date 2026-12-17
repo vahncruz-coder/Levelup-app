@@ -102,7 +102,7 @@ export const generateDailyQuests = async (apiKey: string, user: User, contextual
         `;
 
         const response = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+            model: "gemini-3.5-flash-lite",
             contents: prompt,
             config: {
                 responseMimeType: "application/json",
@@ -271,7 +271,7 @@ export const getAiChatResponseAndActions = async (apiKey: string, user: User, hi
         `;
 
         const response = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+            model: "gemini-3.5-flash-lite",
             contents: [...formattedHistory, { role: 'user', parts: [{ text: newMessage }] }],
             config: {
                 systemInstruction,
@@ -290,7 +290,7 @@ export const generateShortText = async (apiKey: string, prompt: string): Promise
     try {
         const ai = new GoogleGenAI({ apiKey });
         const response = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+            model: "gemini-3.5-flash-lite",
             contents: `Generate a very short, concise text based on this prompt. The response should be plain text, not JSON. PROMPT: "${prompt}"`,
         });
         return response.text.trim().replace(/"/g, ''); // Remove quotes if the model adds them
@@ -312,7 +312,7 @@ export const generateKnowledgeTopics = async (apiKey: string, skill: Skill): Pro
             For example, for "Circuit Design", topics could be "Ohm's Law", "KVL/KCL", "Thevenin's Theorem".
         `;
         const response = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+            model: "gemini-3.5-flash-lite",
             contents: prompt,
             config: {
                 responseMimeType: "application/json",
@@ -352,7 +352,7 @@ export const generateTopicsFromSyllabus = async (apiKey: string, syllabus: strin
             - Return only the names of the NEW topics.
         `;
         const response = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+            model: "gemini-3.5-flash-lite",
             contents: prompt,
             config: {
                 responseMimeType: "application/json",
@@ -399,7 +399,7 @@ export const generateMajorGoals = async (apiKey: string, prompt: string, user: U
         `;
 
         const response = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+            model: "gemini-3.5-flash-lite",
             contents: systemPrompt,
             config: {
                 responseMimeType: "application/json",
@@ -440,7 +440,7 @@ export const generateArc = async (apiKey: string, prompt: string): Promise<Omit<
             Effects should be concise, like "Study XP x1.5" or "Body quests appear more often".
         `;
         const response = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+            model: "gemini-3.5-flash-lite",
             contents: systemPrompt,
             config: {
                 responseMimeType: "application/json",
@@ -473,7 +473,7 @@ export const generateBadge = async (apiKey: string, description: string): Promis
             Choose the most fitting icon from this list: ${availableIcons}.
         `;
         const response = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+            model: "gemini-3.5-flash-lite",
             contents: prompt,
             config: {
                 responseMimeType: "application/json",
@@ -508,7 +508,7 @@ export const generateStoreItem = async (apiKey: string, prompt: string, user: Us
             - 'realms' should be an array of Realm names if the effect is specific to certain areas of life.
         `;
         const response = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+            model: "gemini-3.5-flash-lite",
             contents: systemPrompt,
             config: {
                 responseMimeType: "application/json",
@@ -555,7 +555,7 @@ export const generateRecommendations = async (apiKey: string, user: User, majorG
             2.  Suggest 3-5 NEW knowledge topics for their EXISTING skills. These topics should bridge gaps or directly support their major goals. For each topic, provide a 'name', the 'skillId' it belongs to, and a short 'reason'. Do not suggest topics they already have.
         `;
         const response = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+            model: "gemini-3.5-flash-lite",
             contents: prompt,
             config: {
                 responseMimeType: "application/json",
@@ -622,7 +622,7 @@ export const generateJournalChecklist = async (apiKey:string, reflectionText: st
         `;
 
         const response = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+            model: "gemini-3.5-flash-lite",
             contents: prompt,
             config: {
                 responseMimeType: "application/json",
